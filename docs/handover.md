@@ -35,7 +35,6 @@
 - 应用：`ghcr.io/ljy2231/napcat-plus:latest` = `:v0.2.0-preview.3` = `sha256:1ccc440309c08…`（约 2.4 GB，amd64）
 - 运行时：`ghcr.io/ljy2231/napcat-plus-base:qq-3.2.34-53644`（`sha256:6c1b1a27…`）。**上游 `mlikiowa/napcat-docker` 已随删库消失**，此为本机缓存复刻，源码构建依赖它。
 - 两个包均为 **Public**。
-- 国内加速：`hub.002230.xyz:44300/ghcr.io/ljy2231/napcat-plus:latest`，摘要与 GHCR 一致。
 - 残留测试 tag `perm-test` 未清理，可删。
 
 构建：`docker build --file deploy/Dockerfile --build-arg CONSOLE_VERSION=<ver> -t napcat-plus:<ver> .`（内含 typecheck + 全量测试）。
@@ -83,7 +82,7 @@
 6. **OneBot schema 去重**：WebUI 曾用一份缺 `verifyCertificate` 的副本，保存会丢字段，现统一。
 7. **静态资源**：HTML `no-store`、hash 资源 immutable、缺失资源 404（此前会返回 HTML 200 导致 `Failed to fetch dynamically imported module`）、SW 拒绝 HTML-for-script、缓存名带构建指纹、前端提供“刷新并重试”恢复页。
 8. **插件商店**：上游索引 404，改为快速返回随包目录 + 后台校验；**在线安装暂停**（旧安装器先删后解压未校验包）。
-9. **部署**：prebuilt 镜像 + `deploy/install.sh`（GHCR）+ `deploy/install-cn.sh`（国内，单文件自包含，镜像与脚本都走 `hub.002230.xyz:44300`）。
+9. **部署**：prebuilt 镜像 + `deploy/install.sh`（GHCR）；中国大陆安装时脚本会提示选择 GitHub/GHCR 加速站，并在启动前校验镜像版本。
 
 ## 7. 已知限制 / 未完成
 

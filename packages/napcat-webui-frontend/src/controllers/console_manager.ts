@@ -1,6 +1,6 @@
 import { serverRequest } from '@/utils/request';
 import type { ConsoleStatus, GSCoreConfig, GSCoreUpdate } from '@/types/console';
-import type { DockerUpdateSource } from '@/utils/docker-update';
+import { DOCKER_UPDATE_SOURCE } from '@/utils/docker-update';
 
 /** serverRequest already supplies /api and the existing WebUI authentication. */
 export default class ConsoleManager {
@@ -24,8 +24,10 @@ export default class ConsoleManager {
     return data.data;
   }
 
-  static async startDockerUpdate (source: DockerUpdateSource, expectedVersion: string, expectedDigest: string) {
-    const { data } = await serverRequest.post<ServerResponse<unknown>>('/Console/docker-update/update', { source, expectedVersion, expectedDigest });
+  static async startDockerUpdate (expectedVersion: string, expectedDigest: string) {
+    const { data } = await serverRequest.post<ServerResponse<unknown>>('/Console/docker-update/update', {
+      source: DOCKER_UPDATE_SOURCE, expectedVersion, expectedDigest,
+    });
     return data.data;
   }
 

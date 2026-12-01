@@ -7,7 +7,7 @@ import { sendError, sendSuccess } from '../utils/response';
 const SOCKET = '/run/napcat-docker-updater/updater.sock';
 const enabled = () => process.env['NAPCAT_DOCKER_UPDATER'] === '1';
 
-type UpdateSource = 'ghcr' | 'mirror';
+type UpdateSource = 'ghcr';
 type UpdateExpectation = { source: UpdateSource; expectedVersion: string; expectedDigest: string; };
 type HostAction = 'status' | 'preview' | 'update';
 const MAX_REQUEST_BYTES = 1024;
@@ -100,7 +100,7 @@ router.post('/update', async (req, res) => {
   const values = body as Record<string, unknown>;
   const keys = Object.keys(values);
   if (keys.length !== 3 || !['source', 'expectedVersion', 'expectedDigest'].every(key => Object.prototype.hasOwnProperty.call(values, key)) ||
-      (values['source'] !== 'ghcr' && values['source'] !== 'mirror') || !isVersion(values['expectedVersion']) || !isDigest(values['expectedDigest'])) {
+      values['source'] !== 'ghcr' || !isVersion(values['expectedVersion']) || !isDigest(values['expectedDigest'])) {
     return sendError(res, '更新请求参数无效');
   }
   // These are only expected values from preview, not authorization or a target

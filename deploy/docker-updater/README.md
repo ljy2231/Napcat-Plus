@@ -1,12 +1,12 @@
 # 0.5.3 Docker 网页在线更新
 
-支持 Linux amd64、rootful Docker、Docker Compose v2 和 systemd 的官方一键安装。首次需在 Docker 宿主机启用组件；以后可在“关于与版本”的 Docker 更新面板中选择 GHCR 直连或国内镜像站，再确认更新。仅更新整个应用镜像，服务会短暂重启。
+支持 Linux amd64、rootful Docker、Docker Compose v2 和 systemd 的官方一键安装。首次需在 Docker 宿主机启用组件；以后可在“关于与版本”的 Docker 更新面板中确认更新。仅更新整个应用镜像，服务会短暂重启。
 
 0.5.1/0.5.2 仅包含网页入口，没有安装宿主更新服务。因此仅拉取新镜像无法给旧容器补上宿主权限，需要下面的一次性配置。网页容器始终不挂载宿主 Docker socket。
 
 ## 本地 0.5.1 首次启用
 
-适用于默认 `/opt/napcat-plus`、容器名和 hostname 均为 `napcat-plus`、项目名 `napcat-plus`、服务名 `napcat` 的官方 `install.sh` / `install-cn.sh` 安装。请在自己的本地 Docker 宿主机执行，替换成浏览器实际访问的 origin：
+适用于默认 `/opt/napcat-plus`、容器名和 hostname 均为 `napcat-plus`、项目名 `napcat-plus`、服务名 `napcat` 的官方 `install.sh` 安装。请在自己的本地 Docker 宿主机执行，替换成浏览器实际访问的 origin：
 
 ```bash
 curl -fSLo /root/enable-napcat-updates.sh \
@@ -15,17 +15,17 @@ curl -fSLo /root/enable-napcat-updates.sh \
 # 只读预检：不会停止、重建容器或写入配置
 sudo bash /root/enable-napcat-updates.sh --origin http://192.168.1.10:6099
 
-# 预检通过后启用，并使用镜像站发起第一次更新
+# 预检通过后启用，并立即发起第一次更新
 sudo bash /root/enable-napcat-updates.sh \
   --origin http://192.168.1.10:6099 \
-  --apply --accept-official-releases --upgrade --source mirror
+  --apply --accept-official-releases --upgrade
 ```
 
-`--origin` 必须与浏览器地址的协议、主机、端口完全一致，不包含 `/webui/` 路径。例如 HTTPS 反向代理使用 `https://qq.example.com`。`--source ghcr` 表示直连，`mirror` 表示固定国内镜像站 `hub.002230.xyz:44300`。`--upgrade` 可省略，此时只启用更新器，不立即升级。
+`--origin` 必须与浏览器地址的协议、主机、端口完全一致，不包含 `/webui/` 路径。例如 HTTPS 反向代理使用 `https://qq.example.com`。`--upgrade` 可省略，此时只启用更新器，不立即升级。
 
-启用脚本及版本元数据需要直接访问 GitHub/GHCR。**镜像站只加速镜像层下载，不能绕过官方元数据不可达的问题。** 不接受网页或命令行提供任意镜像站 URL。
+启用脚本及版本元数据需要直接访问 GitHub/GHCR。
 
-旧 0.5.1 网页只能发送旧版空请求，默认 GHCR；若第一次就要选择国内镜像站，使用上面的 `--upgrade --source mirror`。升级到 0.5.3 后可以直接在网页选择来源，并核对目标版本和完整摘要。
+旧 0.5.1 网页只能发送旧版空请求；升级到 0.5.3 后可以在网页核对目标版本和完整摘要。
 
 脚本默认只做预检，执行迁移必须同时给出 `--apply --accept-official-releases`。它会：
 
@@ -43,9 +43,8 @@ sudo bash /root/enable-napcat-updates.sh \
 
 在“关于与版本”打开 Docker 更新面板：
 
-- 选择 GHCR 直连或国内镜像站。
 - 点击“更新 Docker”，宿主查询最新正式 Release 和官方镜像摘要。
-- 确认弹窗中的版本、完整 SHA-256 摘要和来源。
+- 确认弹窗中的版本和完整 SHA-256 摘要。
 - 确认后宿主重新独立解析并比较版本与摘要；若发布内容已变化，拒绝本次请求，重新预检即可。
 - 更新期间浏览器可能断连。稍后重新连接并刷新状态；“已受理”不代表“已完成”。
 
@@ -55,7 +54,7 @@ sudo bash /root/enable-napcat-updates.sh \
 
 `--accept-official-releases` 授权自动信任 `ljy2231/Napcat-Plus` 的正式 GitHub Release 和 `ghcr.io/ljy2231/napcat-plus`，以后无需逐版在宿主批准摘要。正式版本严格为 `vX.Y.Z`，拒绝预发布、草稿、版本回退。
 
-宿主从固定 HTTPS API 查询版本，再从固定 GHCR token/manifest API 获取清单，对清单原始字节计算 SHA-256 并核对 registry 摘要。只有所选固定仓库的相同摘要才能拉取；镜像还必须声明与 Release 相同的 `NAPCAT_PLUS_VERSION`。不把版本检查结果、网页提交的版本/摘要或镜像站 tag 当作授权来源。
+宿主从固定 HTTPS API 查询版本，再从固定 GHCR token/manifest API 获取清单，对清单原始字节计算 SHA-256 并核对 registry 摘要。只有所选固定仓库的相同摘要才能拉取；镜像还必须声明与 Release 相同的 `NAPCAT_PLUS_VERSION`。不把版本检查结果、网页提交的版本/摘要或 tag 当作授权来源。
 
 此方案信任 GitHub/GHCR 账户、TLS 信任库和发布流程，**不提供独立发布签名证明**。官方账户或发布流程被攻陷仍可能发布恶意镜像。容器内能访问更新器 socket 的进程可以触发受约束的官方升级；`:ro` 挂载只防止替换目录，不阻止连接 socket。
 
@@ -78,7 +77,7 @@ WebUI API 使用现有 Bearer 鉴权、拒绝 query 凭据；POST 还要求精�
 
 - `GET /api/Console/docker-update/status`
 - `GET /api/Console/docker-update/preview` → `{version, digest}`
-- `POST /api/Console/docker-update/update` → `{source, expectedVersion, expectedDigest}`
+- `POST /api/Console/docker-update/update` → `{source: "ghcr", expectedVersion, expectedDigest}`
 
 宿主 socket 对应 `/status`、`/preview` 和 `/update`。预检字段只是期望值，宿主重新核验；路径、命令、URL 和镜像仓库不能由请求指定。旧 0.5.1 空 POST 仅为首次引导兼容，默认官方 GHCR，不具备新界面的版本/摘要确认。
 
@@ -92,7 +91,7 @@ WebUI API 使用现有 Bearer 鉴权、拒绝 query 凭据；POST 还要求精�
 
 ## 验证范围
 
-测试覆盖版本/来源白名单、严格请求、预检目标变化、假冒摘要和版本拒绝、正常提交、失败回滚、限频、慢客户端、状态写入失败及非 root 权限差异。配置生成测试调用真实 `docker compose config`，但不连接 Docker daemon。
+测试覆盖版本/来源白名单（拒绝非官方 GHCR 来源）、严格请求、预检目标变化、假冒摘要和版本拒绝、正常提交、失败回滚、限频、慢客户端、状态写入失败及非 root 权限差异。配置生成测试调用真实 `docker compose config`，但不连接 Docker daemon。
 
 真实隔离测试使用第二个 Docker 守护进程和真实 systemd socket 激活及服务沙箱，外部发布元数据与 registry 重定向到独立测试服务；验证升级、普通 Compose 不回退、不健康镜像回滚、QQ/config/plugins 三个数据挂载内测试文件保留。
 

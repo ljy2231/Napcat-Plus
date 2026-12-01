@@ -44,7 +44,7 @@ const fakeHooks = {
 };
 const manager = {
   async previewDockerUpdate() { state.previews++; if (state.failPreview) throw state.failPreview; return state.pendingPreview ?? state.preview; },
-  async startDockerUpdate(source, expectedVersion, expectedDigest) { state.calls++; state.sources.push({ source, expectedVersion, expectedDigest }); if (state.failPost) throw state.failPost; return { accepted: true }; },
+  async startDockerUpdate(expectedVersion, expectedDigest) { state.calls++; state.sources.push({ source: 'ghcr', expectedVersion, expectedDigest }); if (state.failPost) throw state.failPost; return { accepted: true }; },
   getDockerUpdateStatus() {},
 };
 globalThis.__dockerTest = { React, fakeHooks, util, manager, state };
@@ -74,7 +74,7 @@ test('explicit confirmation gates POST and prevents duplicate submissions', asyn
   reset(); let root = tree();
   assert.equal(button(root, '更新 Docker').props.isDisabled, false);
   button(root, '更新 Docker').props.onPress(); await tick(); root = tree();
-  assert.equal(state.calls, 0); assert.match(text(root), /确认使用\s+GHCR 直连/); assert.match(text(root), /请先备份/);
+  assert.equal(state.calls, 0); assert.match(text(root), /从官方 GHCR 下载并更新整个 Docker 容器/); assert.match(text(root), /请先备份/);
   button(root, '取消').props.onPress(); assert.equal(button(tree(), '确认更新 Docker'), undefined);
   button(tree(), '更新 Docker').props.onPress(); await tick(); root = tree();
   const confirm = button(root, '确认更新 Docker'); confirm.props.onPress(); confirm.props.onPress();
@@ -90,7 +90,6 @@ test('disabled, running, blocked and disconnected states never allow update', ()
     reset(data); if (data === undefined) state.result.data = undefined;
     const root = tree();
     assert.equal(button(root, '更新 Docker').props.isDisabled, true);
-    assert.equal(nodes(root).find(node => node.type === 'fieldset').props.disabled, true);
   }
 });
 
@@ -110,27 +109,23 @@ test('interrupted submission reports uncertainty and requires reconnect', async 
   assert.match(text(root), /无法连接更新器/); assert.match(text(root), /offline/); assert.equal(button(root, '更新 Docker').props.isDisabled, true);
 });
 
-test('source selection is explicit and frozen during confirmation', async () => {
+test('confirmation shows the official artifact and offers no mirror source', async () => {
   reset(); let root = tree();
-  const radio = value => nodes(root).find(node => node.type === 'input' && node.props.value === value);
-  assert.equal(radio('ghcr').props.checked, true);
-  assert.equal(radio('mirror').props.checked, false);
-  radio('mirror').props.onChange(); root = tree();
-  assert.equal(radio('mirror').props.checked, true);
+  assert.equal(nodes(root).find(node => node.type === 'fieldset'), undefined);
+  assert.equal(nodes(root).find(node => node.type === 'input'), undefined);
+  assert.doesNotMatch(text(root), /国内镜像站|mirror|下载源/);
   button(root, '更新 Docker').props.onPress(); await tick(); root = tree();
-  assert.match(text(root), /mirror 国内镜像站/);
   const confirmation = text(nodes(root).find(node => node.props.id === 'docker-update-confirm'));
+  assert.match(confirmation, /官方 GHCR/);
   assert.match(confirmation, /正式 Release 和 GHCR 的官方版本及官方 SHA/);
   assert.match(confirmation, /自动信任/);
   assert.match(confirmation, /不逐版人工批准/);
-  assert.match(text(root), /仅用于获取新版本，不切换已安装版本的来源/);
-  assert.match(text(root), /仅加速镜像层下载/);
-  assert.match(text(root), /仍需直连 GitHub\/GHCR 元数据/);
   assert.match(confirmation, /官方摘要校验/);
+  assert.match(text(root), new RegExp(artifact.version.replace(/\./g, '\\.')));
+  assert.match(text(root), new RegExp(artifact.digest));
   assert.doesNotMatch(text(root), /已批准镜像|管理员批准|签名/);
-  assert.equal(nodes(root).find(node => node.type === 'fieldset').props.disabled, true);
   button(root, '确认更新 Docker').props.onPress(); await tick();
-  assert.deepEqual(state.sources, [{ source: 'mirror', expectedVersion: artifact.version, expectedDigest: artifact.digest }]);
+  assert.deepEqual(state.sources, [{ source: 'ghcr', expectedVersion: artifact.version, expectedDigest: artifact.digest }]);
 });
 
 test('HTTP server error is displayed instead of generic axios message', async () => {
@@ -140,12 +135,13 @@ test('HTTP server error is displayed instead of generic axios message', async ()
   assert.equal(button(tree(), '更新 Docker').props.isDisabled, true);
 });
 
-test('controller posts exact source body', async () => {
+test('controller posts the fixed official source and expectations', async () => {
   const calls = [];
   globalThis.__dockerControllerTest = { async post(url, body) { calls.push({ url, body }); return { data: { data: { accepted: true } } }; } };
   const controllerSource = compile(await readFile(new URL('../src/controllers/console_manager.ts', import.meta.url), 'utf8'))
-    .replace("import { serverRequest } from '@/utils/request';", 'const serverRequest = globalThis.__dockerControllerTest;');
+    .replace("import { serverRequest } from '@/utils/request';", 'const serverRequest = globalThis.__dockerControllerTest;')
+    .replace("import { DOCKER_UPDATE_SOURCE } from '@/utils/docker-update';", "const DOCKER_UPDATE_SOURCE = 'ghcr';");
   const { default: Controller } = await load(controllerSource);
-  for (const source of ['ghcr', 'mirror']) assert.deepEqual(await Controller.startDockerUpdate(source, artifact.version, artifact.digest), { accepted: true });
-  assert.deepEqual(calls, ['ghcr', 'mirror'].map(source => ({ url: '/Console/docker-update/update', body: { source, expectedVersion: artifact.version, expectedDigest: artifact.digest } })));
+  assert.deepEqual(await Controller.startDockerUpdate(artifact.version, artifact.digest), { accepted: true });
+  assert.deepEqual(calls, [{ url: '/Console/docker-update/update', body: { source: 'ghcr', expectedVersion: artifact.version, expectedDigest: artifact.digest } }]);
 });

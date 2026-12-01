@@ -164,7 +164,7 @@ class UpdateTests(unittest.TestCase):
 
     def test_changed_preview_version_does_not_pull(self):
         with mock.patch.object(u, 'load_policy', return_value=self.p), mock.patch.object(u, 'latest_version', return_value='1.0.2'), mock.patch.object(u, 'run') as run:
-            u.perform('mirror', '1.0.1', 'sha256:' + 'a' * 64)
+            u.perform('ghcr', '1.0.1', 'sha256:' + 'a' * 64)
         run.assert_not_called()
         self.assertEqual(json.loads((self.state / 'status.json').read_text())['phase'], 'failed')
 
@@ -330,7 +330,7 @@ class DiscoveryTests(unittest.TestCase):
 
     def test_preview_digest_must_match_before_pull(self):
         with mock.patch.object(u, '_official_digest', return_value=IMG), mock.patch.object(u, 'run') as run, self.assertRaises(ValueError):
-            u.resolve_digest('1.2.3', 'mirror', 'sha256:' + 'f' * 64)
+            u.resolve_digest('1.2.3', 'ghcr', 'sha256:' + 'f' * 64)
         run.assert_not_called()
 
     def test_image_version_must_match_once(self):
@@ -341,30 +341,31 @@ class DiscoveryTests(unittest.TestCase):
     def test_fixed_source_and_digest_resolution(self):
         digest = 'sha256:' + 'a' * 64
         official = u.OFFICIAL + '@' + digest
-        mirror = u.SOURCES['mirror'] + '@' + digest
+        self.assertEqual(u.SOURCES, {'ghcr': u.OFFICIAL})
         calls = []
         def run(args, timeout=300):
             calls.append(args)
             if args[:2] == ['image', 'inspect']:
                 if args[3] == '{{json .RepoDigests}}':
-                    return json.dumps([mirror])
+                    return json.dumps([official])
                 if args[3] == '{{json .Config.Env}}':
                     return json.dumps(['NAPCAT_PLUS_VERSION=1.2.3'])
                 return NEW
             return ''
         with mock.patch.object(u, 'run', side_effect=run), mock.patch.object(u, '_official_digest', return_value=official):
-            self.assertEqual(u.resolve_digest('1.2.3', 'mirror'), (official, mirror, NEW))
-        self.assertEqual([c for c in calls if c[0] == 'pull'], [['pull', mirror]])
-        with mock.patch.object(u, 'run') as run_mock, self.assertRaises(ValueError):
-            u.resolve_digest('1.2.3', 'https://evil.example/image')
-        run_mock.assert_not_called()
+            self.assertEqual(u.resolve_digest('1.2.3', 'ghcr'), (official, official, NEW))
+        self.assertEqual([c for c in calls if c[0] == 'pull'], [['pull', official]])
+        for source in ('mirror', 'https://evil.example/image'):
+            with mock.patch.object(u, 'run') as run_mock, self.assertRaises(ValueError):
+                u.resolve_digest('1.2.3', source)
+            run_mock.assert_not_called()
 
-    def test_wrong_mirror_digests_rejected(self):
+    def test_wrong_repo_digests_rejected(self):
         valid = IMG
         other = u.OFFICIAL + '@sha256:' + 'f' * 64
         for value in (None, [], [other], [valid, 123]):
             with self.subTest(value=value), mock.patch.object(u, '_official_digest', return_value=valid), mock.patch.object(u, 'run', side_effect=['', json.dumps(value)]), self.assertRaises(ValueError):
-                u.resolve_digest('1.2.3', 'mirror')
+                u.resolve_digest('1.2.3', 'ghcr')
 
     def test_registry_manifest_and_token_fail_closed(self):
         import hashlib
@@ -552,20 +553,20 @@ class ServerTests(unittest.TestCase):
             return response
         with mock.patch.object(u, 'perform') as perform:
             expected_digest = 'sha256:' + 'a' * 64
-            for source in ('ghcr', 'mirror'):
-                body = json.dumps({'source': source, 'expectedVersion': '1.2.3', 'expectedDigest': expected_digest}).encode()
-                self.assertIn(b'202 Accepted', request(body))
-                deadline = time.monotonic() + 1
-                while u.busy and time.monotonic() < deadline:
-                    time.sleep(0.001)
-                perform.assert_called_with(source, '1.2.3', expected_digest)
+            body = json.dumps({'source': 'ghcr', 'expectedVersion': '1.2.3', 'expectedDigest': expected_digest}).encode()
+            self.assertIn(b'202 Accepted', request(body))
+            deadline = time.monotonic() + 1
+            while u.busy and time.monotonic() < deadline:
+                time.sleep(0.001)
+            perform.assert_called_with('ghcr', '1.2.3', expected_digest)
             self.assertIn(b'202 Accepted', request(b''))
             deadline = time.monotonic() + 1
             while u.busy and time.monotonic() < deadline:
                 time.sleep(0.001)
             perform.assert_called_with('ghcr', None, None)
             perform.reset_mock()
-            for body in (b'{"source":"http://evil"}', b'{"source":"ghcr","env":{}}', b'{"source":"ghcr","source":"mirror"}', b'[]', b'x' * 257):
+            for body in (b'{"source":"mirror","expectedVersion":"1.2.3","expectedDigest":"sha256:' + b'a' * 64 + b'"}',
+                         b'{"source":"http://evil"}', b'{"source":"ghcr","env":{}}', b'{"source":"ghcr","source":"mirror"}', b'[]', b'x' * 257):
                 with self.subTest(body=body):
                     self.assertIn(b'400 Bad Request', request(body))
             self.assertIn(b'400 Bad Request', request(b'', b'Content-Length: 0\r\n'))

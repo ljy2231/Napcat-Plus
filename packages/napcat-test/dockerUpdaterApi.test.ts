@@ -105,6 +105,7 @@ describe('Docker updater privileged API', () => {
     const invalid = [
       {}, { image: 'evil' }, [], { source: 'ghcr' },
       { ...EXPECTATION, source: 'https://evil.example/image' }, { ...EXPECTATION, source: 'GHCR' },
+      { ...EXPECTATION, source: 'mirror' },
       { ...EXPECTATION, source: null }, { ...EXPECTATION, source: ['ghcr'] },
       { ...EXPECTATION, url: 'https://evil.example' }, { ...EXPECTATION, path: '/etc/shadow' },
       { ...EXPECTATION, expectedVersion: 'v0.5.3' }, { ...EXPECTATION, expectedVersion: '0.05.3' },
@@ -130,7 +131,7 @@ describe('Docker updater privileged API', () => {
     expect(socketRequest).not.toHaveBeenCalled();
   });
 
-  it('forwards only the source and preview expectations as length-delimited JSON', async () => {
+  it('forwards only the official source and preview expectations as length-delimited JSON', async () => {
     const payloads: unknown[] = [];
     socketRequest.mockImplementation(((options: { method: string }, callback: (res: EventEmitter) => void) => {
       const request = new EventEmitter() as EventEmitter & { end: (body?: string) => void; destroy: (error?: Error) => void };
@@ -148,10 +149,8 @@ describe('Docker updater privileged API', () => {
       };
       return request;
     }) as unknown as typeof http.request);
-    for (const source of ['ghcr', 'mirror']) {
-      expect(await post('/update', headers({ 'Content-Type': 'application/json' }), JSON.stringify({ ...EXPECTATION, source }))).toMatchObject({ code: 0, data: { phase: 'updating' } });
-    }
-    expect(payloads).toEqual([JSON.stringify(EXPECTATION), JSON.stringify({ ...EXPECTATION, source: 'mirror' })]);
+    expect(await post('/update', headers({ 'Content-Type': 'application/json' }), JSON.stringify(EXPECTATION))).toMatchObject({ code: 0, data: { phase: 'updating' } });
+    expect(payloads).toEqual([JSON.stringify(EXPECTATION)]);
     for (const [index, call] of socketRequest.mock.calls.entries()) {
       const options = call[0] as { socketPath: string; method: string; path: string; headers: Record<string, string> };
       expect(options).toMatchObject({ socketPath: '/run/napcat-docker-updater/updater.sock', method: 'POST', path: '/update', headers: { 'Content-Type': 'application/json', 'Content-Length': String(Buffer.byteLength(payloads[index] as string)) } });

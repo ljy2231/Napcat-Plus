@@ -8,19 +8,27 @@
 
 一行命令，复制粘贴就能跑（Linux amd64，需要已安装 Docker 和 Docker Compose，并有 Docker 及 `/opt/napcat-plus` 的写入权限；通常使用 root 执行）。
 
-**国内加速下载(已内置加速站)：**
-
-```bash
-curl -fsSL https://hub.002230.xyz:44300/https://raw.githubusercontent.com/ljy2231/Napcat-Plus/main/deploy/install-cn.sh | bash
-```
-
-**海外 / 直连 GHCR：**
+**一键安装：**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ljy2231/Napcat-Plus/main/deploy/install.sh | bash
 ```
 
 脚本会自动生成 WebUI Token、建好数据目录、拉镜像并启动容器，最后打印访问地址和 Token。默认安装目录为 `/opt/napcat-plus`，端口为 `6099`。重复执行保留已有数据和 Token，但会重新生成 Compose 文件，手工修改的 Compose 配置会被覆盖。
+
+如果服务器无法访问 `raw.githubusercontent.com`，可先通过 GitHub 加速站下载脚本（第三方转发，任选其一，失效时请换另一个）：
+
+```bash
+curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/ljy2231/Napcat-Plus/main/deploy/install.sh | bash
+curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/ljy2231/Napcat-Plus/main/deploy/install.sh | bash
+```
+
+若检测到服务器位于中国大陆，脚本会在下载前询问“是否使用加速站加速下载？”，可选南京大学 GHCR 镜像、DockerProxy、DaoCloud 或直连。加速站是第三方镜像，仅用于本次镜像下载，下载后会校验镜像内版本；Compose 仍记录官方 GHCR 地址，后续网页在线更新仍需能访问 GitHub/GHCR 元数据。非交互安装可通过环境变量预先选择：
+
+```bash
+NAPCAT_PLUS_ACCELERATE=1 NAPCAT_PLUS_ACCELERATOR=nju \
+  bash -c "$(curl -fsSL https://raw.githubusercontent.com/ljy2231/Napcat-Plus/main/deploy/install.sh)"
+```
 
 
 | 变量 | 默认值 | 说明 |
@@ -29,7 +37,9 @@ curl -fsSL https://raw.githubusercontent.com/ljy2231/Napcat-Plus/main/deploy/ins
 | `NAPCAT_PLUS_DIR` | `/opt/napcat-plus` | 安装目录，需要有写入权限 |
 | `NAPCAT_PLUS_BIND` | `0.0.0.0` | 监听地址，反代后面可设 `127.0.0.1` |
 | `NAPCAT_PLUS_IMAGE` | GHCR `v0.5.0` | 指定镜像版本，也可明确选择 `:latest` |
-| `NAPCAT_PLUS_MIRROR` | 空 | 镜像源前缀；`install-cn.sh` 已内置 `hub.002230.xyz:44300` |
+| `NAPCAT_PLUS_ACCELERATE` | `auto` | `auto` 检测到中国大陆且交互时询问；`1` 强制启用；`0` 禁用 |
+| `NAPCAT_PLUS_ACCELERATOR` | 空 | 跳过菜单：`nju` / `dockerproxy` / `daocloud` / `direct` |
+| `NAPCAT_PLUS_REGION` | 自动检测 | 覆盖国家代码，例如 `CN`（测试用） |
 
 镜像地址：
 
@@ -37,7 +47,6 @@ curl -fsSL https://raw.githubusercontent.com/ljy2231/Napcat-Plus/main/deploy/ins
 | --- | --- |
 | `ghcr.io/ljy2231/napcat-plus:latest` / `:v0.5.0` | 0.5.0 正式版，约 2.4 GB |
 | `ghcr.io/ljy2231/napcat-plus:v0.4.0-preview.1` | 0.4.0 预览版，约 2.4 GB |
-| `hub.002230.xyz:44300/ghcr.io/ljy2231/napcat-plus:latest` | 同一镜像的国内加速路径，摘要一致 |
 | `ghcr.io/ljy2231/napcat-plus-base:qq-3.2.34-53644` | 固定 QQ 运行时；上游 `mlikiowa/napcat-docker` 已随删库消失，此镜像为复刻 |
 
 **手动部署**（Token 会打印在日志里）：
@@ -89,7 +98,7 @@ docker compose up -d
 或者直接再跑一次安装脚本（保留数据和 Token，但会重写 Compose 文件）：
 
 ```bash
-curl -fsSL https://hub.002230.xyz:44300/https://raw.githubusercontent.com/ljy2231/Napcat-Plus/main/deploy/install-cn.sh | bash
+curl -fsSL https://raw.githubusercontent.com/ljy2231/Napcat-Plus/main/deploy/install.sh | bash
 ```
 
 

@@ -40,7 +40,7 @@ UNITS = Path('/etc/systemd/system')
 JOURNAL = Path('/var/lib/napcat-updater-setup')
 SOCKET_DIR = Path('/run/napcat-docker-updater')
 ENV = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': '/root', 'DOCKER_CONFIG': '/root/.docker'}
-SOURCE_RE = re.compile(r'^(ghcr\.io/ljy2231/napcat-plus|hub\.002230\.xyz:44300/ghcr\.io/ljy2231/napcat-plus):v((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))$')
+SOURCE_RE = re.compile(r'^(ghcr\.io/ljy2231/napcat-plus):v((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))$')
 
 
 class SetupError(Exception):
@@ -351,15 +351,15 @@ def apply(plan):
         raise
 
 
-def first_upgrade(source):
-    """Optional first upgrade for 0.5.1, whose UI cannot choose a mirror."""
+def first_upgrade():
+    """Optional first upgrade for 0.5.1, whose UI only sends the legacy request."""
     version = u.latest_version()
     official = u.bounded_discovery(lambda: u._official_digest(version))
     expected_digest = official.split('@', 1)[1]
-    print('First upgrade target:', version, expected_digest, 'source:', source)
+    print('First upgrade target:', version, expected_digest)
     connection = UnixConnection('localhost', timeout=5)
     try:
-        body = json.dumps({'source': source, 'expectedVersion': version, 'expectedDigest': expected_digest})
+        body = json.dumps({'source': 'ghcr', 'expectedVersion': version, 'expectedDigest': expected_digest})
         connection.request('POST', '/update', body=body, headers={'Content-Type': 'application/json'})
         response = connection.getresponse()
         if response.status != 202 or json.loads(response.read()).get('accepted') is not True:
@@ -374,8 +374,7 @@ def main(argv=None):
     parser.add_argument('--origin', required=True, help='exact browser origin, e.g. http://192.168.1.10:6099')
     parser.add_argument('--apply', action='store_true', help='perform the verified migration and one container recreation')
     parser.add_argument('--accept-official-releases', action='store_true', help='trust the fixed GitHub project and GHCR stable releases')
-    parser.add_argument('--upgrade', action='store_true', help='after setup, request the first update using the chosen source')
-    parser.add_argument('--source', choices=('ghcr', 'mirror'), default='ghcr')
+    parser.add_argument('--upgrade', action='store_true', help='after setup, request the first update')
     args = parser.parse_args(argv)
     try:
         if args.upgrade and not args.apply:
@@ -390,7 +389,7 @@ def main(argv=None):
             apply(plan)
             print('Web updating enabled. Data/config backup: /var/lib/napcat-updater-setup')
             if args.upgrade:
-                first_upgrade(args.source)
+                first_upgrade()
         else:
             print('Read-only preview. To enable, repeat with --apply --accept-official-releases.')
         return 0

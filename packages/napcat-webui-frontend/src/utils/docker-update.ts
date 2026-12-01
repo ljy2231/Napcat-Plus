@@ -1,4 +1,5 @@
-export type DockerUpdateSource = 'ghcr' | 'mirror';
+/** The updater only pulls from the official GHCR repository. */
+export const DOCKER_UPDATE_SOURCE = 'ghcr';
 export interface DockerUpdatePreview {
   version: string;
   digest: string;
