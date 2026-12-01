@@ -247,7 +247,7 @@ class InstallerTests(unittest.TestCase):
             options={"MOCK_GEO": "CN", "NAPCAT_PLUS_ACCELERATE": "ask", "MOCK_IMAGE_VERSION": "0.5.3"},
             input_text="y\n2\n")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("检测到服务器位于 中国大陆", result.stdout)
+        self.assertIn("您的服务器位于 中国大陆", result.stdout)
         self.assertIn("是否使用加速站加速下载", result.stdout)
         self.assertIn(["docker", "pull", "ghcr.dockerproxy.net/ljy2231/napcat-plus:v0.5.3"], calls)
 

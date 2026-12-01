@@ -66,7 +66,7 @@ prompt_station() {
 
 prompt_accelerator() {
   local answer
-  { printf '\n检测到服务器位于 中国大陆，是否使用加速站加速下载？[Y/n] '; IFS= read -r answer; } </dev/tty
+  { printf '\n您的服务器位于 中国大陆，是否使用加速站加速下载？[Y/n] '; IFS= read -r answer; } </dev/tty
   case "${answer:-y}" in
     [Yy]*) prompt_station ;;
     *) return 1 ;;
