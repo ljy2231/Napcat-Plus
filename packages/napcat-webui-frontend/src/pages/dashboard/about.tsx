@@ -12,7 +12,7 @@ import {
   BsPlugin,
   BsTelegram,
 } from 'react-icons/bs';
-import { IoDocument, IoRocketSharp } from 'react-icons/io5';
+import { IoRocketSharp } from 'react-icons/io5';
 
 import { ConsoleBrand } from '@/components/console-ui';
 import { ConsoleUpdatePanel } from '@/components/console-update';
@@ -74,9 +74,7 @@ export default function AboutPage () {
 
   const links = [
     { icon: <BsGithub />, name: 'Napcat-Plus 项目', href: 'https://github.com/ljy2231/Napcat-Plus' },
-    { icon: <BsGithub />, name: 'NapCat 上游项目', href: 'https://github.com/NapNeko/NapCatQQ' },
     { icon: <BsTelegram />, name: 'Telegram', href: 'https://t.me/napcatplus' },
-    { icon: <IoDocument />, name: '文档', href: 'https://napcat.napneko.icu/' },
   ];
 
   const cardStyle = 'bg-default/40 backdrop-blur-lg border-none shadow-none';
@@ -138,29 +136,19 @@ export default function AboutPage () {
           </div>
         </div>
 
-        {/* 右侧：信息与链接 */}
+        {/* 右侧：资源与技术信息 */}
         <div className='space-y-6'>
           <Card shadow='sm' className={cardStyle}>
             <CardHeader className='pb-0 pt-4 px-4'>
               <h2 className='text-lg font-bold'>相关资源</h2>
             </CardHeader>
-            <CardBody className='py-4 space-y-4'>
-              <div className='flex flex-col gap-2'>
-                {links.map((link, idx) => (
-                  <Link
-                    key={idx}
-                    isExternal
-                    href={link.href}
-                    className='flex items-center justify-between p-3 rounded-xl hover:bg-default-100/50 transition-colors text-default-600'
-                  >
-                    <span className='flex items-center gap-3'>
-                      {link.icon}
-                      {link.name}
-                    </span>
-                    <span className='text-tiny text-default-400'>跳转 &rarr;</span>
-                  </Link>
-                ))}
-              </div>
+            <CardBody className='py-4 gap-2'>
+              {links.map((link) => (
+                <Link key={link.href} isExternal href={link.href} className='flex items-center gap-3 p-3 rounded-xl hover:bg-default-100/50 text-default-600'>
+                  {link.icon}
+                  {link.name}
+                </Link>
+              ))}
             </CardBody>
           </Card>
 

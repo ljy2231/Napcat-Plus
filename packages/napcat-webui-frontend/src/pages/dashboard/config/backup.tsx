@@ -81,7 +81,7 @@ const BackupConfigCard: React.FC = () => {
       <div>
         <h3 className='text-lg font-medium mb-4'>备份与恢复</h3>
         <p className='text-sm text-default-500 mb-4'>
-          您可以通过导入/导出配置文件来备份和恢复NapCat的所有设置
+          导入或导出控制台支持的配置文件；这不包含 QQ 登录数据、插件文件等完整运行数据。备份文件可能包含敏感信息，请妥善保管。
         </p>
 
         <div className='flex flex-wrap gap-3'>

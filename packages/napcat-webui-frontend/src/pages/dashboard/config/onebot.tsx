@@ -83,7 +83,6 @@ const OneBotConfigCard = () => {
 
   return (
     <>
-      <title>OneBot配置 - NapCat Plus</title>
       <p className='text-xs text-default-500 mb-1'>{SHARED_SCOPE_HINT} 未登录 QQ 也可编辑，保存后在下次登录或重启时生效。</p>
       <Controller
         control={control}

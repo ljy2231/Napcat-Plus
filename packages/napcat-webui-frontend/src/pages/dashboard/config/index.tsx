@@ -1,139 +1,77 @@
-import { Card, CardBody } from '@heroui/card';
-import { Tab, Tabs } from '@heroui/tabs';
-import { useLocalStorage } from '@uidotdev/usehooks';
-import clsx from 'clsx';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-
-import key from '@/const/key';
-
-// 把修改密码移动到WebUI栏目中
-// import ChangePasswordCard from './change_password';
+import { Button } from '@heroui/button';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
+import { ConsolePageHeader, ConsolePanel } from '@/components/console-ui';
+import { useTheme } from '@/hooks/use-theme';
 import LoginConfigCard from './login';
 import OneBotConfigCard from './onebot';
 import ServerConfigCard from './server';
 import SSLConfigCard from './ssl';
-import ThemeConfigCard from './theme';
 import WebUIConfigCard from './webui';
 import BackupConfigCard from './backup';
 import BypassConfigCard from './bypass';
 import CoreConfigCard from './core';
+import StatusDisplaySettings from './status-display';
 
-export interface ConfigPageProps {
-  children?: React.ReactNode;
-  size?: 'sm' | 'md' | 'lg';
+const sections = [
+  { key: 'login', title: 'QQ 登录', description: '管理快捷登录与启动策略。账号状态和登录诊断请在概览中查看。', group: '常用设置' },
+  { key: 'status-display', title: '状态显示', description: '配置 QQ 群聊与私聊的状态唤醒回复，自定义标题、资源统计与公网 IP 展示。', group: '常用设置' },
+  { key: 'webui', title: '访问安全', description: '管理控制台登录凭据、Passkey 与双因素认证。修改凭据后需要重新登录。', group: '常用设置' },
+  { key: 'appearance', title: '界面显示', description: '使用 Napcat-Plus 控制台的简洁外观，显示偏好仅保存在当前浏览器。', group: '常用设置' },
+  { key: 'onebot', title: '消息与文件', description: '调整 OneBot 消息处理、文件传输与超时。连接端点在网络配置中管理。', group: '常用设置' },
+  { key: 'server', title: '服务与访问控制', description: '管理 WebUI 监听地址、登录限流和可信代理。Docker 端口映射仍需在宿主机调整。', group: '部署与维护' },
+  { key: 'ssl', title: 'HTTPS 证书', description: '为 WebUI 配置 TLS。若已由反向代理终止 HTTPS，通常无需在此重复配置。', group: '部署与维护' },
+  { key: 'backup', title: '配置备份', description: '导入或导出配置。完整 Docker 备份仍需单独备份 QQ、配置及插件持久化目录。', group: '部署与维护' },
+  { key: 'core', title: '日志与运行时', description: '调整底层运行与日志选项。请按选项说明重启服务，并保留排障所需日志。', group: '高级设置' },
+  { key: 'bypass', title: '底层兼容选项', description: '保留原生运行时兼容开关，不代表可绕过平台风控。没有明确排障需求时请保持现状。', group: '高级设置' },
+];
+
+function AppearanceSettings () {
+  const { theme, setLightTheme, setDarkTheme } = useTheme();
+  return <div className='flex flex-col gap-5'>
+    <div><h3 className='font-semibold'>显示模式</h3><p className='text-sm text-default-500 mt-1'>立即生效，与顶部主题切换同步，不影响其他用户。</p></div>
+    <div className='flex flex-wrap gap-3'>
+      <Button color={theme === 'light' ? 'primary' : 'default'} variant={theme === 'light' ? 'solid' : 'bordered'} aria-pressed={theme === 'light'} onPress={setLightTheme}>浅色模式</Button>
+      <Button color={theme === 'dark' ? 'primary' : 'default'} variant={theme === 'dark' ? 'solid' : 'bordered'} aria-pressed={theme === 'dark'} onPress={setDarkTheme}>深色模式</Button>
+    </div>
+    <p className='text-sm text-default-500'>当前控制台统一使用简洁配色与导航，不再提供旧版背景图、自定义菜单图标及主题调色板设置。</p>
+  </div>;
 }
-
-const ConfigPageItem: React.FC<ConfigPageProps> = ({
-  children,
-  size = 'md',
-}) => {
-  const [backgroundImage] = useLocalStorage<string>(key.backgroundImage, '');
-  const hasBackground = !!backgroundImage;
-
-  return (
-    <Card className={clsx(
-      'w-full mx-auto backdrop-blur-sm border border-white/40 dark:border-white/10 shadow-sm rounded-2xl transition-all',
-      hasBackground ? 'bg-white/20 dark:bg-black/10' : 'bg-white/60 dark:bg-black/40',
-      {
-        'max-w-xl': size === 'sm',
-        'max-w-3xl': size === 'md',
-        'max-w-6xl': size === 'lg',
-      }
-    )}
-    >
-      <CardBody className='py-6 px-4 md:py-8 md:px-12'>
-        <div className='w-full flex flex-col gap-5'>
-          {children}
-        </div>
-      </CardBody>
-    </Card>
-  );
-};
 
 export default function ConfigPage () {
   const navigate = useNavigate();
-  const search = useSearchParams({
-    tab: 'onebot',
-  })[0];
-  const tab = search.get('tab') ?? 'onebot';
+  const [search] = useSearchParams();
+  const requested = search.get('tab') ?? 'login';
+  const tab = requested === 'theme' ? 'appearance' : requested;
+  const section = sections.find((item) => item.key === tab) ?? sections[0]!;
+  const content: Record<string, React.ReactNode> = {
+    login: <LoginConfigCard />, 'status-display': <StatusDisplaySettings />, webui: <WebUIConfigCard />, appearance: <AppearanceSettings />,
+    onebot: <OneBotConfigCard />, server: <ServerConfigCard />, ssl: <SSLConfigCard />,
+    backup: <BackupConfigCard />, core: <CoreConfigCard />, bypass: <BypassConfigCard />,
+  };
 
-  return (
-    <section className='w-full max-w-[1200px] mx-auto py-4 md:py-8 px-2 md:px-6 relative'>
-      <title>其它配置 - NapCat WebUI</title>
-      <Tabs
-        aria-label='config tab'
-        fullWidth={false}
-        className='w-full'
-        selectedKey={tab}
-        onSelectionChange={(key) => {
-          navigate(`/config?tab=${key}`);
-        }}
-        classNames={{
-          base: 'w-full flex-col items-center',
-          tabList: 'bg-white/40 dark:bg-black/20 backdrop-blur-md rounded-2xl p-1.5 shadow-sm border border-white/20 dark:border-white/5 mb-4 md:mb-8 w-full md:w-fit mx-auto overflow-x-auto hide-scrollbar',
-          cursor: 'bg-white/80 dark:bg-white/10 backdrop-blur-md shadow-sm rounded-xl',
-          tab: 'h-9 px-4 md:px-6',
-          tabContent: 'text-default-600 dark:text-default-300 font-medium group-data-[selected=true]:text-primary',
-          panel: 'w-full relative p-0',
-        }}
-      >
-        <Tab title='OneBot配置' key='onebot'>
-          <ConfigPageItem>
-            <OneBotConfigCard />
-          </ConfigPageItem>
-        </Tab>
-        <Tab title='服务器配置' key='server'>
-          <ConfigPageItem>
-            <ServerConfigCard />
-          </ConfigPageItem>
-        </Tab>
-        <Tab title='SSL配置' key='ssl'>
-          <ConfigPageItem size='sm'>
-            <SSLConfigCard />
-          </ConfigPageItem>
-        </Tab>
-        <Tab title='WebUI配置' key='webui'>
-          <ConfigPageItem>
-            <WebUIConfigCard />
-          </ConfigPageItem>
-        </Tab>
-        <Tab title='登录配置' key='login'>
-          <ConfigPageItem>
-            <LoginConfigCard />
-          </ConfigPageItem>
-        </Tab>
-        {/* 把修改密码移动到WebUI栏目中 */}
-        {
-        /*
-        <Tab title='修改密码' key='token'>
-          <ConfigPageItem size='sm'>
-            <ChangePasswordCard />
-          </ConfigPageItem>
-        </Tab>
-        */
-        }
-
-        <Tab title='主题配置' key='theme'>
-          <ConfigPageItem size='lg'>
-            <ThemeConfigCard />
-          </ConfigPageItem>
-        </Tab>
-        <Tab title='备份与恢复' key='backup'>
-          <ConfigPageItem>
-            <BackupConfigCard />
-          </ConfigPageItem>
-        </Tab>
-        <Tab title='核心配置' key='core'>
-          <ConfigPageItem>
-            <CoreConfigCard />
-          </ConfigPageItem>
-        </Tab>
-        <Tab title='反检测' key='bypass'>
-          <ConfigPageItem>
-            <BypassConfigCard />
-          </ConfigPageItem>
-        </Tab>
-      </Tabs>
-    </section>
-  );
+  return <section className='console-page'>
+    <title>系统配置 · Napcat-Plus</title>
+    <ConsolePageHeader eyebrow='SETTINGS' title='系统配置' description='管理登录、安全与运行设置。每个分组独立保存；离开前请保存当前修改。' />
+    <div className='grid grid-cols-1 lg:grid-cols-[220px_minmax(0,1fr)] gap-6 items-start'>
+      <nav aria-label='系统配置分组' className='console-panel flex flex-col gap-4'>
+        {['常用设置', '部署与维护', '高级设置'].map((group) => <div key={group}>
+          <h2 className='text-xs font-semibold text-default-500 mb-2'>{group}</h2>
+          <div className='flex flex-col gap-1'>{sections.filter((item) => item.group === group).map((item) => <Button
+            key={item.key} variant={section.key === item.key ? 'flat' : 'light'} color={section.key === item.key ? 'primary' : 'default'}
+            className='justify-start w-full' aria-current={section.key === item.key ? 'page' : undefined}
+            onPress={() => navigate(`/config?tab=${item.key}`)}
+          >{item.title}</Button>)}</div>
+        </div>)}
+      </nav>
+      <div className='min-w-0 flex flex-col gap-4'>
+        <ConsolePanel title={section.title} description={section.description}>
+          <div key={section.key} className='flex flex-col gap-5 mt-5'>{content[section.key]}</div>
+        </ConsolePanel>
+        <div className='console-panel text-sm text-default-500'>
+          GSCore 的连接与诊断请前往 <Link className='text-primary underline' to='/gscore'>GSCore 集成</Link>；
+          版本检查和 Docker 更新请前往 <Link className='text-primary underline' to='/about'>关于与版本</Link>。
+        </div>
+      </div>
+    </div>
+  </section>;
 }

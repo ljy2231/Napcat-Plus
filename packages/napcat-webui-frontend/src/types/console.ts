@@ -1,3 +1,19 @@
+export interface StatusDisplayConfig {
+  enabled: boolean;
+  trigger: string;
+  title: string;
+  showCpuUsage: boolean;
+  showCpuModel: boolean;
+  showCpuCores: boolean;
+  showMemoryUsage: boolean;
+  showMemoryTotal: boolean;
+  showDiskUsage: boolean;
+  showDiskTotal: boolean;
+  showNetwork: boolean;
+  showPublicIp: boolean;
+  maskPublicIp: boolean;
+}
+
 export interface ConsoleLogin {
   isLogin: boolean;
   isOffline: boolean;

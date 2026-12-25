@@ -1,9 +1,24 @@
 import { serverRequest } from '@/utils/request';
-import type { ConsoleStatus, GSCoreConfig, GSCoreUpdate } from '@/types/console';
+import type { ConsoleStatus, GSCoreConfig, GSCoreUpdate, StatusDisplayConfig } from '@/types/console';
 import { DOCKER_UPDATE_SOURCE } from '@/utils/docker-update';
 
 /** serverRequest already supplies /api and the existing WebUI authentication. */
 export default class ConsoleManager {
+  static async getStatusDisplayConfig () {
+    const { data } = await serverRequest.get<ServerResponse<StatusDisplayConfig>>('/Console/status-display');
+    return data.data;
+  }
+
+  static async setStatusDisplayConfig (config: StatusDisplayConfig) {
+    const { data } = await serverRequest.post<ServerResponse<StatusDisplayConfig>>('/Console/status-display', config);
+    return data.data;
+  }
+
+  static async previewStatusDisplay (config: StatusDisplayConfig) {
+    const { data } = await serverRequest.post<ServerResponse<{ text: string }>>('/Console/status-display/preview', config, { timeout: 15_000 });
+    return data.data;
+  }
+
   static async getStatus () {
     const { data } = await serverRequest.get<ServerResponse<ConsoleStatus>>('/Console/status');
     return data.data;

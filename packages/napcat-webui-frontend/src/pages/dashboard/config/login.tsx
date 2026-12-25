@@ -115,7 +115,6 @@ const LoginConfigCard = () => {
 
   return (
     <>
-      <title>登录配置 - NapCat WebUI</title>
       <div className='flex-shrink-0 w-full font-bold text-default-600 dark:text-default-400 px-1'>快速登录QQ</div>
       <Controller
         control={control}

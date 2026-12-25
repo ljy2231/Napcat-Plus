@@ -4,14 +4,14 @@
 #   curl -fsSL https://raw.githubusercontent.com/ljy2231/Napcat-Plus/main/deploy/install.sh | bash
 #
 # Environment overrides:
-#   NAPCAT_PLUS_IMAGE  image reference (default ghcr.io/ljy2231/napcat-plus:v0.5.3)
+#   NAPCAT_PLUS_IMAGE  image reference (default ghcr.io/ljy2231/napcat-plus:v0.5.5)
 #   NAPCAT_PLUS_DIR    install directory (default /opt/napcat-plus)
 #   NAPCAT_PLUS_PORT   host port for the WebUI (default 6099)
 #   NAPCAT_PLUS_BIND   host bind address (default 0.0.0.0; use 127.0.0.1 behind a proxy)
 #   NAPCAT_PLUS_TOKEN  existing WebUI token to reuse instead of generating one
 set -euo pipefail
 
-IMAGE="${NAPCAT_PLUS_IMAGE:-ghcr.io/ljy2231/napcat-plus:v0.5.3}"
+IMAGE="${NAPCAT_PLUS_IMAGE:-ghcr.io/ljy2231/napcat-plus:v0.5.5}"
 DIR="${NAPCAT_PLUS_DIR:-/opt/napcat-plus}"
 PORT="${NAPCAT_PLUS_PORT:-6099}"
 BIND="${NAPCAT_PLUS_BIND:-0.0.0.0}"

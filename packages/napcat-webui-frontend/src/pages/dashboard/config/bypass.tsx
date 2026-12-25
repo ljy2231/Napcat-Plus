@@ -79,9 +79,8 @@ const BypassConfigCard = () => {
 
   return (
     <>
-      <title>反检测配置 - NapCat WebUI</title>
       <div className='flex flex-col gap-1 mb-2'>
-        <h3 className='text-lg font-semibold text-default-700'>反检测开关配置</h3>
+        <h3 className='text-lg font-semibold text-default-700'>底层兼容选项</h3>
         <p className='text-sm text-default-500'>
           控制 Napi2Native 模块的各项反检测功能，修改后需重启生效。
         </p>

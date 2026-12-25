@@ -3,10 +3,11 @@ import { WebUiDataRuntime } from '../helper/Data';
 import { webUiPathWrapper } from '../../index';
 import { sendError, sendSuccess } from '../utils/response';
 import { getGScoreRuntime } from '@/napcat-common/src/gscore/runtime';
+import { getStatusDisplayRuntime } from '@/napcat-common/src/status-display/runtime';
 import { ConsoleCleaner } from '../helper/ConsoleCleaner';
 import { OB11PluginMangerAdapter } from '@/napcat-onebot/network/plugin-manger';
 import { checkConsoleVersion, resolveConsoleVersion } from '../helper/ConsoleVersion';
-const consoleVersion = resolveConsoleVersion(process.env['NAPCAT_PLUS_VERSION'], '0.5.3');
+const consoleVersion = resolveConsoleVersion(process.env['NAPCAT_PLUS_VERSION'], '0.5.5');
 
 const router = Router();
 const runtime = () => {
@@ -41,6 +42,24 @@ router.get('/status', (_, res) => {
 
 router.get('/update/check', async (_, res) => {
   return sendSuccess(res, await checkConsoleVersion(consoleVersion));
+});
+
+const statusDisplay = () => {
+  if (!webUiPathWrapper?.configPath) throw new Error('配置目录尚未就绪');
+  return getStatusDisplayRuntime(webUiPathWrapper.configPath);
+};
+router.get('/status-display', (_, res) => {
+  try { return sendSuccess(res, statusDisplay().getConfig()); } catch { return sendError(res, '状态显示配置尚未就绪'); }
+});
+router.post('/status-display', (req, res) => {
+  try { return sendSuccess(res, statusDisplay().update(req.body)); } catch (error) {
+    return sendError(res, error instanceof Error ? error.message : '保存状态显示配置失败');
+  }
+});
+router.post('/status-display/preview', async (req, res) => {
+  try { return sendSuccess(res, await statusDisplay().preview(req.body)); } catch (error) {
+    return sendError(res, error instanceof Error ? error.message : '状态显示预览失败');
+  }
 });
 
 router.get('/gscore', (_, res) => {
