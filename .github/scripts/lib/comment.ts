@@ -5,15 +5,6 @@
 export const COMMENT_MARKER = '<!-- napcat-pr-build -->';
 export const DOCKER_COMMENT_MARKER = '<!-- napcat-pr-docker -->';
 
-// 默认代理前缀（加速中国大陆访问 GitHub Release）
-// 格式：https://ghfast.top/{full-github-url}
-export const PROXY_BASE = 'https://gh.llkk.cc';
-
-/** 将 GitHub 直链转换为 ghfast.top 加速链接 */
-export function toProxyUrl (directUrl: string): string {
-  return `${PROXY_BASE}/${directUrl}`;
-}
-
 export type BuildStatus = 'success' | 'failure' | 'cancelled' | 'pending' | 'unknown';
 
 export interface BuildTarget {
@@ -193,7 +184,6 @@ export function generateResultComment (
   // 添加快速安装命令
   if (installInfo) {
     const directUrl = installInfo.installUrl;
-    const proxyInstallUrl = toProxyUrl(directUrl);
     lines.push(
       '',
       '---',
@@ -203,11 +193,6 @@ export function generateResultComment (
       '**直连（需要能访问 GitHub）**',
       '```bash',
       `curl -sSL ${directUrl} | bash`,
-      '```',
-      '',
-      '**加速（国内推荐，ghfast.top）**',
-      '```bash',
-      `curl -sSL ${proxyInstallUrl} | bash`,
       '```',
       '',
       `> 📦 [查看 Release 页面](${installInfo.releaseUrl})`,

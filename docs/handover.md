@@ -82,7 +82,7 @@
 6. **OneBot schema 去重**：WebUI 曾用一份缺 `verifyCertificate` 的副本，保存会丢字段，现统一。
 7. **静态资源**：HTML `no-store`、hash 资源 immutable、缺失资源 404（此前会返回 HTML 200 导致 `Failed to fetch dynamically imported module`）、SW 拒绝 HTML-for-script、缓存名带构建指纹、前端提供“刷新并重试”恢复页。
 8. **插件商店**：上游索引 404，改为快速返回随包目录 + 后台校验；**在线安装暂停**（旧安装器先删后解压未校验包）。
-9. **部署**：prebuilt 镜像 + `deploy/install.sh`（GHCR）；中国大陆安装时脚本会提示选择 GitHub/GHCR 加速站，并在启动前校验镜像版本。
+9. **部署**：prebuilt 镜像 + `deploy/install.sh`（GHCR）；安装脚本直连官方 GHCR，不内置第三方加速站，并在启动前校验固定版本镜像。
 
 ## 7. 已知限制 / 未完成
 

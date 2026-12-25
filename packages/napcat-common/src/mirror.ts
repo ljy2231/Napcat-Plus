@@ -2,8 +2,7 @@
  * GitHub 镜像配置模块
  * 提供统一的镜像源管理，支持复杂网络环境
  *
- * 镜像源测试时间: 2026-01-03
- * 测试通过: 55/61 完全可用
+ * 暂不内置第三方镜像地址，默认直连官方源。
  */
 
 import https from 'https';
@@ -18,55 +17,11 @@ import { PromiseTimer } from './helper';
  * 用于加速 release assets 下载
  * 按延迟排序，优先使用快速镜像
  *
- * 测试时间: 2026-01-03
  * 镜像支持 301/302 重定向
  * 懒加载测速：首次使用时自动测速，缓存 30 分钟
  */
-export const GITHUB_FILE_MIRRORS = [
-  'https://github.chenc.dev/',
-  'https://ghproxy.cfd/',
-  'https://github.tbedu.top/',
-  'https://ghproxy.cc/',
-  'https://gh.monlor.com/',
-  'https://cdn.akaere.online/',
-  'https://gh.idayer.com/',
-  'https://gh.llkk.cc/',
-  'https://ghpxy.hwinzniej.top/',
-  'https://github-proxy.memory-echoes.cn/',
-  'https://git.yylx.win/',
-  'https://gitproxy.mrhjx.cn/',
-  'https://gh.fhjhy.top/',
-  'https://gp.zkitefly.eu.org/',
-  'https://gh-proxy.com/',
-  'https://ghfile.geekertao.top/',
-  'https://j.1lin.dpdns.org/',
-  'https://github-proxy.teach-english.tech/',
-  'https://gh.927223.xyz/',
-  'https://github.ednovas.xyz/',
-  'https://ghf.xn--eqrr82bzpe.top/',
-  'https://gh.dpik.top/',
-  'https://gh.jasonzeng.dev/',
-  'https://gh.xxooo.cf/',
-  'https://gh.bugdey.us.kg/',
-  'https://ghm.078465.xyz/',
-  'https://j.1win.ggff.net/',
-  'https://tvv.tw/',
-  'https://gitproxy.127731.xyz/',
-  'https://gh.inkchills.cn/',
-  'https://ghproxy.cxkpro.top/',
-  'https://gh.sixyin.com/',
-  'https://github.geekery.cn/',
-  'https://git.669966.xyz/',
-  'https://gh.5050net.cn/',
-  'https://gh.felicity.ac.cn/',
-  'https://github.dpik.top/',
-  'https://ghp.keleyaa.com/',
-  'https://gh.wsmdn.dpdns.org/',
-  'https://ghproxy.monkeyray.net/',
-  'https://fastgit.cc/',
-  'https://gh.catmak.name/',
-  'https://gh.noki.icu/',
-  '', // 原始 URL（无镜像）
+export const GITHUB_FILE_MIRRORS: string[] = [
+  '', // 原始 URL（无镜像）；暂不内置第三方镜像
 ];
 
 /**
@@ -89,11 +44,6 @@ export const GITHUB_API_MIRRORS = [
  */
 export const GITHUB_RAW_MIRRORS = [
   'https://raw.githubusercontent.com',
-  // 测试确认支持 raw 文件的镜像
-  'https://github.chenc.dev/https://raw.githubusercontent.com',
-  'https://ghproxy.cfd/https://raw.githubusercontent.com',
-  'https://ghproxy.cc/https://raw.githubusercontent.com',
-  'https://gh-proxy.net/https://raw.githubusercontent.com',
 ];
 
 /**
