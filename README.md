@@ -14,7 +14,7 @@ curl -fsSL https://raw.githubusercontent.com/ljy2231/Napcat-Plus/main/deploy/ins
 
 脚本会拉取官方 GHCR 镜像、生成 WebUI Token 并启动容器，最后打印访问地址和 Token。默认端口 `6099`，数据保存在 `/opt/napcat-plus` 下的 `qq/`、`config/`、`plugins/`。
 
-默认直连官方 GHCR。生成或沿用 Token 后，交互终端会询问「是否使用镜像站拉取（N/y）」；选择 `y` 后检测候选站，列出可用状态和耗时，再输入序号选择，`0` 使用官方直连。通过 `curl | bash` 安装时从 `/dev/tty` 读取选择，不读取管道中的脚本内容；没有交互终端时默认直连。
+默认直连官方 GHCR。生成或沿用 Token 后，交互终端会询问「是否使用镜像站拉取（y/N）」；选择 `y` 后检测候选站，列出可用状态和耗时，再输入序号选择，`0` 使用官方直连。通过 `curl | bash` 安装时从 `/dev/tty` 读取选择，不读取管道中的脚本内容；没有交互终端时默认直连。
 
 候选站包括用户指定的 `http://hub.002230.xyz:50000/`、`https://hub.mcydc.xyz/`，以及 [南京大学 GHCR 镜像](https://doc.nju.edu.cn/books/e1654/page/ghcr) 和 `https://ghcr.dockerproxy.net/`。站点可能随时失效，脚本每次检测目标镜像清单与官方摘要是否一致，不保证完整下载速度。第三方 HTTP 流量可被观察或篡改；下载仍核验官方摘要，不修改全机 Docker 配置、不发送账号 Token。选择镜像站需要 Python 3，并仍需访问官方 GHCR 取得可信摘要；自定义非官方镜像不使用此镜像站功能。不要将 WebUI 无保护地暴露到公网。
 

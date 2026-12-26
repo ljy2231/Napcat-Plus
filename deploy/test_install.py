@@ -120,7 +120,7 @@ class InstallerTests(unittest.TestCase):
             master, slave = pty.openpty()
             terminal_output = bytearray()
             feed_errors = []
-            prompts = ("是否使用镜像站拉取（N/y）: ", "请选择镜像站序号（默认 0）: ")
+            prompts = ("是否使用镜像站拉取（y/N）: ", "请选择镜像站序号（默认 0）: ")
             def configure_terminal():
                 os.setsid()
                 fcntl.ioctl(slave, termios.TIOCSCTTY, 0)

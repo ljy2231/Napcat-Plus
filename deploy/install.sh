@@ -142,7 +142,7 @@ trap cleanup_mirror EXIT
 if [[ -z "$MIRROR" ]]; then
   answer=''
   if { true </dev/tty; } 2>/dev/null; then
-    printf '是否使用镜像站拉取（N/y）: ' >/dev/tty
+    printf '是否使用镜像站拉取（y/N）: ' >/dev/tty
     IFS= read -r answer </dev/tty || answer=''
   fi
   if [[ "$answer" == y || "$answer" == Y ]]; then MIRROR='select'; else MIRROR='direct'; fi
