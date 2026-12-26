@@ -40,6 +40,16 @@ describe('Napcat-Plus release check', () => {
     expect(httpsGet).toHaveBeenCalledTimes(1);
   });
 
+  test('uses configured GitHub prefix and invalidates cache when proxy changes', async () => {
+    mockReply({ body: release('v0.6.0') });
+    const check = createConsoleVersionChecker();
+    await check('0.5.6');
+    const endpoint = 'https://proxy.example/https://api.github.com/repos/ljy2231/Napcat-Plus/releases/latest';
+    await check('0.5.6', endpoint);
+    expect(httpsGet).toHaveBeenLastCalledWith(endpoint, expect.any(Object), expect.any(Function));
+    expect(httpsGet).toHaveBeenCalledTimes(2);
+  });
+
   test.each(['1.2', '01.2.3', 'v1.2.3-rc.1', '1.2.3\n', ' v1.2.3', '1.2.3+bad..x', '1.2.3/evil'])('rejects invalid or prerelease tag %s', async (tag) => {
     mockReply({ body: release(tag) });
     expect(await createConsoleVersionChecker()('0.5.1')).toEqual({ currentVersion: '0.5.1', latestVersion: null, status: 'unknown' });

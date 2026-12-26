@@ -14,7 +14,9 @@ curl -fsSL https://raw.githubusercontent.com/ljy2231/Napcat-Plus/main/deploy/ins
 
 脚本会拉取官方 GHCR 镜像、生成 WebUI Token 并启动容器，最后打印访问地址和 Token。默认端口 `6099`，数据保存在 `/opt/napcat-plus` 下的 `qq/`、`config/`、`plugins/`。
 
-当前仅使用官方下载源，未内置第三方镜像站。请确保服务器可以访问 GitHub 和 GHCR。不要将 WebUI 无保护地暴露到公网。
+默认直连官方 GHCR。生成或沿用 Token 后，交互终端会询问「是否使用镜像站拉取（N/y）」；选择 `y` 后检测候选站，列出可用状态和耗时，再输入序号选择，`0` 使用官方直连。通过 `curl | bash` 安装时从 `/dev/tty` 读取选择，不读取管道中的脚本内容；没有交互终端时默认直连。
+
+候选站包括用户指定的 `http://hub.002230.xyz:50000/`、`https://hub.mcydc.xyz/`，以及 [南京大学 GHCR 镜像](https://doc.nju.edu.cn/books/e1654/page/ghcr) 和 `https://ghcr.dockerproxy.net/`。站点可能随时失效，脚本每次检测目标镜像清单与官方摘要是否一致，不保证完整下载速度。第三方 HTTP 流量可被观察或篡改；下载仍核验官方摘要，不修改全机 Docker 配置、不发送账号 Token。选择镜像站需要 Python 3，并仍需访问官方 GHCR 取得可信摘要；自定义非官方镜像不使用此镜像站功能。不要将 WebUI 无保护地暴露到公网。
 
 可通过环境变量调整安装配置：
 
@@ -24,6 +26,7 @@ curl -fsSL https://raw.githubusercontent.com/ljy2231/Napcat-Plus/main/deploy/ins
 | `NAPCAT_PLUS_DIR` | `/opt/napcat-plus` | 安装及数据目录 |
 | `NAPCAT_PLUS_BIND` | `0.0.0.0` | 监听地址，反向代理后可设为 `127.0.0.1` |
 | `NAPCAT_PLUS_IMAGE` | 脚本固定的正式版本 | 指定容器镜像和版本 |
+| `NAPCAT_PLUS_MIRROR` | 交互询问，无终端时直连 | `direct` 或列表中候选站的完整 URL，用于无人值守安装 |
 
 重复安装会保留数据和 Token，但会重写 Compose 文件，覆盖手动修改的 Compose 配置。
 
@@ -81,6 +84,15 @@ QQ 侧状态显示默认开启，QQ 登录后在任意群聊或私聊发送 `#na
 - 公网 IP 默认不查询、不展示。开启后通过外部 HTTPS 服务获取服务器出口 IP，默认隐藏 IPv4 后两段或 IPv6 后半部分；关闭掩码会向所有触发者公开完整 IP。
 - 「获取实时预览」使用当前未保存表单，不保存配置、不发送 QQ 消息。保存配置立即生效。
 - Docker 内统计受容器可见资源和文件系统影响，不保证等于宿主机总资源；网络速率不是带宽上限。磁盘容量不是所有物理硬盘之和。
+
+## 代理设置（本地 0.5.6）
+
+系统配置 → 代理设置中可分别选择 GitHub 和 Docker 的「空（直连）」「使用内置代理」「自定义」。默认直连；保存立即应用，测试连接仅测试草稿、不保存。
+
+- GitHub URL 前缀用于控制台正式版本检查，例如 `http://hub.002230.xyz:50000/https://api.github.com/repos/ljy2231/Napcat-Plus/releases/latest`。
+- Docker 为 HubProxy 兼容的 registry 服务地址，例如 `http://hub.002230.xyz:50000/`，用于宿主网页更新器下载镜像，不修改全机 Docker daemon。首次仍需启用宿主更新器，安装代理设置页面不会自动授予宿主权限。
+- 内置代理为用户指定的第三方 HTTP 服务；可能观察或篡改流量，不发送账号 Token。Docker 下载仍需直连官方 GHCR 核验摘要，因此代理不替代官方信任校验；失败不偷偷回退。
+- 配置文件为数据配置目录中的 `console-proxy.json`。本地 0.5.6 未发布为远端正式 Release。
 
 ## 说明与许可
 

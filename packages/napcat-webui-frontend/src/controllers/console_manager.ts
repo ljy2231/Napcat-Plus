@@ -1,9 +1,24 @@
 import { serverRequest } from '@/utils/request';
-import type { ConsoleStatus, GSCoreConfig, GSCoreUpdate, StatusDisplayConfig } from '@/types/console';
+import type { ConsoleStatus, GSCoreConfig, GSCoreUpdate, StatusDisplayConfig, ProxyConfig, ProxyTestResult } from '@/types/console';
 import { DOCKER_UPDATE_SOURCE } from '@/utils/docker-update';
 
 /** serverRequest already supplies /api and the existing WebUI authentication. */
 export default class ConsoleManager {
+  static async getProxyConfig () {
+    const { data } = await serverRequest.get<ServerResponse<ProxyConfig>>('/Console/proxy');
+    return data.data;
+  }
+
+  static async setProxyConfig (config: ProxyConfig) {
+    const { data } = await serverRequest.post<ServerResponse<ProxyConfig>>('/Console/proxy', config);
+    return data.data;
+  }
+
+  static async testProxyConfig (config: ProxyConfig) {
+    const { data } = await serverRequest.post<ServerResponse<ProxyTestResult>>('/Console/proxy/test', config, { timeout: 45_000 });
+    return data.data;
+  }
+
   static async getStatusDisplayConfig () {
     const { data } = await serverRequest.get<ServerResponse<StatusDisplayConfig>>('/Console/status-display');
     return data.data;

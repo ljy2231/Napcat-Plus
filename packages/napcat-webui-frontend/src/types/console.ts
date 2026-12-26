@@ -1,3 +1,11 @@
+export type ProxyMode = 'direct' | 'builtin' | 'custom';
+export interface ProxyEndpointConfig { mode: ProxyMode; url: string; }
+export interface ProxyConfig { github: ProxyEndpointConfig; docker: ProxyEndpointConfig; }
+export interface ProxyTestResult {
+  github: { ok: boolean; message: string };
+  docker: { ok: boolean; message: string };
+}
+
 export interface StatusDisplayConfig {
   enabled: boolean;
   trigger: string;

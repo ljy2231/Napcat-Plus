@@ -41,6 +41,11 @@ class UpdateTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.state = Path(self.tmp.name)
+        # PROXY_CONFIG is resolved at module import, so patching STATE (or
+        # DATA_ROOT) cannot isolate it. Never read an installed host's settings.
+        proxy_patch = mock.patch.object(u, 'PROXY_CONFIG', self.state / 'console-proxy.json')
+        proxy_patch.start()
+        self.addCleanup(proxy_patch.stop)
         self.oldstate = u.STATE
         u.STATE = self.state
         u.atomic_json(self.state / 'committed.json', {'generation': 1, 'image': BASE, 'policy_image': BASE, 'version': '1.0.0'})
@@ -90,6 +95,32 @@ class UpdateTests(unittest.TestCase):
     def perform(self):
         with mock.patch.object(u, 'load_policy', return_value=self.p), mock.patch.object(u, 'latest_version', return_value='1.0.1'), mock.patch.object(u, '_official_digest', return_value=IMG), mock.patch.object(u, 'run', side_effect=self.run_command), mock.patch.object(u, 'COMPOSE_FILE', self.compose_path), mock.patch.object(u, 'trusted_path'), mock.patch.object(u.time, 'sleep'):
             u.perform()
+
+    def test_proxy_configuration_is_confined_to_temporary_fixture(self):
+        self.assertTrue(u.PROXY_CONFIG.is_relative_to(self.state))
+        self.assertFalse(u.PROXY_CONFIG.exists())
+        self.assertEqual(u.load_proxy_config(), {
+            'github': {'mode': 'direct', 'url': ''},
+            'docker': {'mode': 'direct', 'url': ''},
+        })
+        # Exercise real parsing rather than mocking load_proxy_config: settings
+        # present on the developer/CI host must not influence this update.
+        u.PROXY_CONFIG.write_text(json.dumps({
+            'github': {'mode': 'direct', 'url': ''},
+            'docker': {'mode': 'direct', 'url': ''},
+        }))
+        self.perform()
+        self.assertEqual(json.loads((self.state / 'status.json').read_text())['phase'], 'succeeded')
+
+    def test_invalid_proxy_fixture_fails_closed_before_docker(self):
+        u.PROXY_CONFIG.write_text('{broken')
+        self.perform()
+        self.assertEqual(self.calls, [])
+        result = json.loads((self.state / 'status.json').read_text())
+        self.assertEqual(result['phase'], 'failed')
+        self.assertIn('proxy configuration invalid', result['message'])
+        self.assertFalse((self.state / 'pending.json').exists())
+        self.assertEqual(json.loads((self.state / 'committed.json').read_text())['image'], BASE)
 
     def test_pull_precedes_up_and_health_waits(self):
         self.perform()
@@ -305,7 +336,7 @@ class DiscoveryTests(unittest.TestCase):
         conn.getresponse.return_value = response
         with mock.patch.object(u.http.client, 'HTTPSConnection', return_value=conn) as factory:
             result = u.latest_version()
-        self.assertEqual(factory.call_args.args, (u.RELEASE_HOST,))
+        self.assertEqual(factory.call_args.args, (u.RELEASE_HOST, None))
         self.assertEqual(conn.request.call_args.args[:2], ('GET', u.RELEASE_PATH))
         conn.close.assert_called_once()
         return result
@@ -505,6 +536,9 @@ class ServerTests(unittest.TestCase):
         state_patch = mock.patch.object(u, 'STATE', Path(self.temp.name))
         state_patch.start()
         self.addCleanup(state_patch.stop)
+        proxy_patch = mock.patch.object(u, 'PROXY_CONFIG', Path(self.temp.name) / 'console-proxy.json')
+        proxy_patch.start()
+        self.addCleanup(proxy_patch.stop)
         class SmallServer(u.Server):
             max_clients = 2
             request_deadline = 0.3

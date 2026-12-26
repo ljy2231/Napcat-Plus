@@ -5,9 +5,11 @@ import { sendError, sendSuccess } from '../utils/response';
 import { getGScoreRuntime } from '@/napcat-common/src/gscore/runtime';
 import { getStatusDisplayRuntime } from '@/napcat-common/src/status-display/runtime';
 import { ConsoleCleaner } from '../helper/ConsoleCleaner';
+import { ProxyConfigStore, testProxySettings } from '../helper/ProxySettings';
+import { githubProxyUrl } from '@/napcat-common/src/proxy';
 import { OB11PluginMangerAdapter } from '@/napcat-onebot/network/plugin-manger';
 import { checkConsoleVersion, resolveConsoleVersion } from '../helper/ConsoleVersion';
-const consoleVersion = resolveConsoleVersion(process.env['NAPCAT_PLUS_VERSION'], '0.5.5');
+const consoleVersion = resolveConsoleVersion(process.env['NAPCAT_PLUS_VERSION'], '0.5.6');
 
 const router = Router();
 const runtime = () => {
@@ -40,8 +42,28 @@ router.get('/status', (_, res) => {
   } catch { return sendError(res, '控制台状态尚未就绪'); }
 });
 
+const proxyStore = () => {
+  if (!webUiPathWrapper?.configPath) throw new Error('配置目录尚未就绪');
+  return new ProxyConfigStore(webUiPathWrapper.configPath);
+};
+router.get('/proxy', (_, res) => {
+  try { return sendSuccess(res, proxyStore().load()); } catch { return sendError(res, '读取代理配置失败'); }
+});
+router.post('/proxy', (req, res) => {
+  try { return sendSuccess(res, proxyStore().save(req.body)); } catch (error) { return sendError(res, error instanceof Error ? error.message : '保存代理配置失败'); }
+});
+let proxyTestRunning = false;
+router.post('/proxy/test', async (req, res) => {
+  if (proxyTestRunning) return sendError(res, '连接测试正在进行，请稍后重试');
+  proxyTestRunning = true;
+  try { return sendSuccess(res, await testProxySettings(req.body)); } catch (error) { return sendError(res, error instanceof Error ? error.message : '测试代理失败'); }
+  finally { proxyTestRunning = false; }
+});
 router.get('/update/check', async (_, res) => {
-  return sendSuccess(res, await checkConsoleVersion(consoleVersion));
+  try {
+    const entry = webUiPathWrapper?.configPath ? proxyStore().load().github : undefined;
+    return sendSuccess(res, entry && entry.mode !== 'direct' ? await checkConsoleVersion(consoleVersion, githubProxyUrl(entry)) : await checkConsoleVersion(consoleVersion));
+  } catch { return sendSuccess(res, { currentVersion: consoleVersion, latestVersion: null, status: 'unknown' }); }
 });
 
 const statusDisplay = () => {

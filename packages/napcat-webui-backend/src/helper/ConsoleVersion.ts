@@ -1,4 +1,5 @@
 import { get } from 'node:https';
+import { get as httpGet } from 'node:http';
 
 const RELEASE_API = 'https://api.github.com/repos/ljy2231/Napcat-Plus/releases/latest';
 const RELEASE_PAGE = 'https://github.com/ljy2231/Napcat-Plus/releases/tag/';
@@ -35,7 +36,7 @@ function compareVersions (a: string[], b: string[]): number {
 
 type Release = { version: string; parts: string[]; tag: string; };
 
-function fetchRelease (): Promise<Release | null> {
+function fetchRelease (endpoint = RELEASE_API): Promise<Release | null> {
   return new Promise((resolve) => {
     let settled = false;
     let size = 0;
@@ -46,7 +47,8 @@ function fetchRelease (): Promise<Release | null> {
       clearTimeout(timer);
       resolve(result);
     };
-    const request = get(RELEASE_API, {
+    const requestGet = endpoint.startsWith('http:') ? httpGet : get;
+    const request = requestGet(endpoint, {
       headers: { 'User-Agent': 'Napcat-Plus-Version-Check', Accept: 'application/vnd.github+json' },
     }, (response) => {
       if (response.statusCode !== 200) {
@@ -91,7 +93,11 @@ function fetchRelease (): Promise<Release | null> {
 export function createConsoleVersionChecker () {
   let cached: { release: Release | null; expires: number; } | undefined;
   let inFlight: Promise<Release | null> | undefined;
-  return async (currentVersion: string): Promise<ConsoleVersionResult> => {
+  let lastEndpoint = RELEASE_API;
+  let generation = 0;
+  return async (currentVersion: string, endpoint = RELEASE_API): Promise<ConsoleVersionResult> => {
+    if (endpoint !== lastEndpoint) { cached = undefined; inFlight = undefined; lastEndpoint = endpoint; generation++; }
+    const requestGeneration = generation;
     const current = parseStableVersion(currentVersion);
     const unknown: ConsoleVersionResult = { currentVersion, latestVersion: null, status: 'unknown' };
     if (!current) return unknown;
@@ -99,10 +105,10 @@ export function createConsoleVersionChecker () {
     if (cached && Date.now() < cached.expires) {
       release = cached.release;
     } else {
-      inFlight ??= fetchRelease().catch(() => null).then((result) => {
-        cached = { release: result, expires: Date.now() + (result ? SUCCESS_CACHE_MS : FAILURE_CACHE_MS) };
+      inFlight ??= fetchRelease(endpoint).catch(() => null).then((result) => {
+        if (requestGeneration === generation) cached = { release: result, expires: Date.now() + (result ? SUCCESS_CACHE_MS : FAILURE_CACHE_MS) };
         return result;
-      }).finally(() => { inFlight = undefined; });
+      }).finally(() => { if (requestGeneration === generation) inFlight = undefined; });
       release = await inFlight;
     }
     if (!release) return unknown;

@@ -122,6 +122,8 @@ class IsolatedSocketTests(unittest.TestCase):
             mock.patch.object(u, 'POLICY', self.policy),
             mock.patch.object(u, 'COMPOSE_FILE', self.compose),
             mock.patch.object(u, 'DATA_ROOT', self.data),
+            # The module-level path does not follow a patched DATA_ROOT.
+            mock.patch.object(u, 'PROXY_CONFIG', self.data / 'config' / 'console-proxy.json'),
             mock.patch.object(u, 'SOCKET_DIR', self.root),
             mock.patch.object(u, 'SOCKET', self.socket_path),
             mock.patch.object(u.grp, 'getgrnam', return_value=SimpleNamespace(gr_gid=os.getgid())),
@@ -156,6 +158,14 @@ class IsolatedSocketTests(unittest.TestCase):
         self.server_thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.server_thread.start()
         self.addCleanup(self.close_server)
+
+    def test_proxy_file_path_uses_isolated_data_mount(self):
+        self.assertEqual(u.PROXY_CONFIG, self.data / 'config' / 'console-proxy.json')
+        self.assertTrue(u.PROXY_CONFIG.is_relative_to(self.root))
+        self.assertEqual(u.load_proxy_config(), {
+            'github': {'mode': 'direct', 'url': ''},
+            'docker': {'mode': 'direct', 'url': ''},
+        })
 
     def resolve_digest(self, version, source, expected_digest=None):
         self.assertEqual(version, VERSION)

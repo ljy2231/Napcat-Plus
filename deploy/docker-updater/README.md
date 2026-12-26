@@ -58,6 +58,24 @@ sudo bash /root/enable-napcat-updates.sh \
 
 此方案信任 GitHub/GHCR 账户、TLS 信任库和发布流程，**不提供独立发布签名证明**。官方账户或发布流程被攻陷仍可能发布恶意镜像。容器内能访问更新器 socket 的进程可以触发受约束的官方升级；`:ro` 挂载只防止替换目录，不阻止连接 socket。
 
+## 0.5.6 GitHub / Docker 下载代理
+
+应用管理 `/opt/napcat-plus/config/console-proxy.json`，结构为：
+
+```json
+{"github":{"mode":"direct","url":""},"docker":{"mode":"direct","url":""}}
+```
+
+两项各自支持 `direct`、`builtin`、`custom`。每次预检/更新开始读取一次完整配置，更新过程中冻结使用该快照；保存配置不会改变进行中的事务。文件缺失默认直连，文件损坏、超大、软链接或非法 URL 明确失败，不自动回退其他来源。
+
+- 内置地址固定 `http://hub.002230.xyz:50000/`。GitHub 请求为该前缀加完整官方 HTTPS URL，例如 `/https://api.github.com/repos/ljy2231/Napcat-Plus/releases/latest`，没有 `/napcat-plus` 前缀。
+- GitHub 自定义为 HTTP(S) URL 前缀；Docker 自定义只能是 registry origin（路径只能空或 `/`），映射固定 `/v2/ghcr.io/ljy2231/napcat-plus/`。
+- 管理员信任的代理可看到访问记录；HTTP 没有传输保密性，GitHub Release 结果经 HTTP 获取时可被篡改，因此推荐 HTTPS 自定义代理或直连。代理只改善传输，不是独立发布签名。
+- **官方 GHCR token/manifest 元数据仍通过固定 HTTPS 直连获取和独立校验**。代理不可决定信任摘要；如果无法直连官方元数据，更新会失败而不会信任代理声称的摘要。不会把宿主 Docker/GitHub 私有凭据发给代理。
+- Docker 代理不走 daemon 的 `insecure-registries`，不修改全局 Docker 配置。宿主受限下载清单、config 和层，校验官方摘要链、每层原始摘要和 config 中的未压缩 diff ID；生成本地 Docker archive 后 `docker load`，从不在宿主解包层路径。
+- 导入镜像的身份必须匹配已验证 config digest（经典 Docker）或已验证 manifest digest 及 Descriptor（containerd 镜像存储），产品版本必须匹配正式 Release。使用固定格式 `napcat-updater-verified:<官方manifest的64位摘要>` 本地 tag 持久部署，后续 Compose 始终 `--pull never`；运行 image ID 仍与该 tag 核对，漂移失败关闭。回滚仍从更新前的本地备份 tag 恢复。根 policy 初始化绑定格式不放宽为任意 tag。
+- 支持 Linux amd64 OCI/Docker v2 manifest（index 必须恰有一个 linux/amd64 子镜像），只支持普通 tar/gzip 层，不支持 foreign layer、zstd、私有认证或 HTTP 重定向。代理不支持这些行为时明确失败。元数据限制 1MiB、单层压缩限制 4GiB、下载合计 8GiB、解压总量 12GiB；需要宿主状态目录足够空间。
+
 ## 固定布局与协议
 
 | 用途 | 固定位置 |

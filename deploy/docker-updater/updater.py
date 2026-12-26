@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 """Host-only fixed-policy updater. This program must never run in the app container."""
+import gzip
+import io
+import tarfile
+from urllib.parse import urlsplit
 import fcntl
 import grp
 import hashlib
@@ -31,7 +35,7 @@ SOCKET_TARGET = '/run/napcat-docker-updater'
 DATA_ROOT = Path('/opt/napcat-plus')
 MOUNTS = {'qq': '/app/.config/QQ', 'config': '/app/napcat/config', 'plugins': '/app/napcat/plugins'}
 DOCKER = '/usr/bin/docker'
-IMAGE = re.compile(r'^[a-z0-9][a-z0-9._:/-]*@sha256:[a-f0-9]{64}$')
+IMAGE = re.compile(r'^(?:[a-z0-9][a-z0-9._:/-]*@sha256:[a-f0-9]{64}|napcat-updater-verified:[a-f0-9]{64})$')
 NAME = re.compile(r'^[a-z0-9][a-z0-9_-]{0,62}$')
 HOSTNAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,62}$')
 ID = re.compile(r'^sha256:[a-f0-9]{64}$')
@@ -41,6 +45,196 @@ RELEASE_HOST = 'api.github.com'
 RELEASE_PATH = '/repos/ljy2231/Napcat-Plus/releases/latest'
 SEMVER = re.compile(r'^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$')
 DISCOVERY_SLOT = threading.BoundedSemaphore(1)
+PROXY_CONFIG = DATA_ROOT / 'config/console-proxy.json'
+BUILTIN_PROXY = 'http://hub.002230.xyz:50000/'
+
+
+def load_proxy_config():
+    """Application-managed configuration is untrusted input, never host policy."""
+    defaults = {name: {'mode': 'direct', 'url': ''} for name in ('github', 'docker')}
+    try:
+        fd = os.open(PROXY_CONFIG, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return defaults
+    with os.fdopen(fd, 'rb') as inp:
+        if not stat.S_ISREG(os.fstat(inp.fileno()).st_mode):
+            raise ValueError('proxy configuration must be a regular file')
+        raw = inp.read(8193)
+    if len(raw) > 8192:
+        raise ValueError('proxy configuration too large')
+    value = json.loads(raw)
+    if not isinstance(value, dict) or set(value) != set(defaults):
+        raise ValueError('invalid proxy configuration keys')
+    result = {}
+    for name in defaults:
+        item = value[name]
+        if not isinstance(item, dict) or set(item) != {'mode', 'url'}:
+            raise ValueError('invalid proxy configuration entry')
+        mode, url = item['mode'], item['url']
+        if mode not in ('direct', 'builtin', 'custom') or not isinstance(url, str) or len(url) > 2048:
+            raise ValueError('unsupported proxy configuration')
+        if mode == 'custom':
+            validate_proxy_url(url, name)
+        result[name] = {'mode': mode, 'url': BUILTIN_PROXY if mode == 'builtin' else url if mode == 'custom' else ''}
+    return result
+
+
+def validate_proxy_url(value, kind):
+    if not value or value != value.strip() or any(ord(c) < 33 or ord(c) > 126 for c in value) or '\\' in value:
+        raise ValueError('invalid proxy URL')
+    parsed = urlsplit(value)
+    if (parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username is not None or
+            parsed.password is not None or parsed.query or parsed.fragment or '%' in parsed.netloc):
+        raise ValueError('invalid proxy URL')
+    if parsed.port is not None and not 1 <= parsed.port <= 65535:
+        raise ValueError('invalid proxy port')
+    if kind == 'docker' and parsed.path not in ('', '/'):
+        raise ValueError('Docker proxy must be a registry origin')
+    return parsed
+
+
+def image_digest(reference):
+    if reference.startswith('napcat-updater-verified:'):
+        return 'sha256:' + reference.split(':', 1)[1]
+    return reference.split('@', 1)[1]
+
+
+def proxy_download(endpoint, object_path, output, limit, expected=None):
+    """Bounded fixed-registry GET, no redirects/auth/env proxies; hash raw bytes."""
+    if not re.fullmatch(r'(?:manifests|blobs)/sha256:[a-f0-9]{64}', object_path):
+        raise ValueError('invalid fixed registry object path')
+    parsed = validate_proxy_url(endpoint, 'docker')
+    cls = http.client.HTTPSConnection if parsed.scheme == 'https' else http.client.HTTPConnection
+    opts = {'timeout': 20}
+    if parsed.scheme == 'https': opts['context'] = ssl.create_default_context()
+    conn = cls(parsed.hostname, parsed.port, **opts)
+    deadline = time.monotonic() + 300
+    try:
+        conn.request('GET', '/v2/ghcr.io/ljy2231/napcat-plus/' + object_path,
+                     headers={'Accept': 'application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json',
+                              'Accept-Encoding': 'identity', 'User-Agent': 'napcat-docker-updater'})
+        sock = conn.sock
+        response = conn.getresponse()
+        if response.status != 200: raise ValueError('proxy returned non-200; redirects/auth unsupported')
+        length = response.getheader('Content-Length')
+        if length is not None and (not length.isascii() or not length.isdigit() or int(length) > limit):
+            raise ValueError('proxy response too large')
+        total = 0; digest = hashlib.sha256()
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0: raise TimeoutError('proxy download timed out')
+            sock.settimeout(min(20, remaining))
+            chunk = response.read1(65536)
+            if not chunk: break
+            total += len(chunk)
+            if total > limit: raise ValueError('proxy response too large')
+            digest.update(chunk); output.write(chunk)
+        if expected is not None and expected != 'sha256:' + digest.hexdigest():
+            raise ValueError('proxy content digest mismatch')
+        return total
+    finally:
+        conn.close()
+
+
+def proxy_manifest(endpoint, digest):
+    out = io.BytesIO()
+    proxy_download(endpoint, 'manifests/' + digest, out, 1048576, digest)
+    value = json.loads(out.getvalue())
+    if not isinstance(value, dict) or value.get('schemaVersion') != 2:
+        raise ValueError('unsupported proxy manifest')
+    return value
+
+
+def import_proxy_image(endpoint, official_ref):
+    """Convert only verified linux/amd64 image content to a local Docker archive.
+
+    File names and tags are generated from validated digests, never archive paths
+    supplied by a registry. No layer is extracted on the host filesystem.
+    """
+    deadline = time.monotonic() + 1200
+    digest = image_digest(official_ref)
+    manifest_digest = digest
+    manifest = proxy_manifest(endpoint, digest)
+    if manifest.get('mediaType') in ('application/vnd.oci.image.index.v1+json', 'application/vnd.docker.distribution.manifest.list.v2+json'):
+        choices = [d for d in manifest.get('manifests', []) if isinstance(d, dict) and
+                   d.get('platform', {}).get('os') == 'linux' and d.get('platform', {}).get('architecture') == 'amd64' and
+                   d.get('platform', {}).get('variant') in (None, '')]
+        if len(choices) != 1 or not isinstance(choices[0].get('digest'), str) or not ID.fullmatch(choices[0]['digest']):
+            raise ValueError('exactly one linux amd64 image required')
+        manifest_digest = choices[0]['digest']
+        manifest = proxy_manifest(endpoint, manifest_digest)
+    if manifest.get('mediaType') not in ('application/vnd.oci.image.manifest.v1+json', 'application/vnd.docker.distribution.manifest.v2+json'):
+        raise ValueError('unsupported image manifest')
+    config = manifest.get('config'); layers = manifest.get('layers')
+    if not isinstance(config, dict) or not isinstance(layers, list) or not 1 <= len(layers) <= 128:
+        raise ValueError('invalid image descriptors')
+    descriptors = [config, *layers]
+    for descriptor in descriptors:
+        if (not isinstance(descriptor, dict) or not isinstance(descriptor.get('digest'), str) or not ID.fullmatch(descriptor['digest']) or
+                type(descriptor.get('size')) is not int or descriptor['size'] < 0 or descriptor['size'] > 4 * 1024**3 or descriptor.get('urls')):
+            raise ValueError('unsupported image descriptor')
+    if config['size'] > 1048576 or sum(d['size'] for d in descriptors) > 8 * 1024**3:
+        raise ValueError('image download budget exceeded')
+    target = 'napcat-updater-verified:' + digest.split(':', 1)[1]
+    with tempfile.TemporaryDirectory(prefix='proxy-image-', dir=STATE) as directory:
+        root = Path(directory)
+        config_name = config['digest'].split(':', 1)[1] + '.json'
+        config_path = root / config_name
+        with config_path.open('wb') as output:
+            size = proxy_download(endpoint, 'blobs/' + config['digest'], output, 1048576, config['digest'])
+        if size != config['size']: raise ValueError('config size mismatch')
+        metadata = json.loads(config_path.read_bytes())
+        if metadata.get('os') != 'linux' or metadata.get('architecture') != 'amd64':
+            raise ValueError('unsupported image platform')
+        diff_ids = metadata.get('rootfs', {}).get('diff_ids')
+        if not isinstance(diff_ids, list) or len(diff_ids) != len(layers) or not all(isinstance(d, str) and ID.fullmatch(d) for d in diff_ids):
+            raise ValueError('invalid image rootfs')
+        layer_names = []; uncompressed_total = 0
+        # OCI keeps the exact original manifest/config blobs across containerd stores.
+        manifest_path = root / 'verified-manifest'
+        with manifest_path.open('wb') as output:
+            proxy_download(endpoint, 'manifests/' + manifest_digest, output, 1048576, manifest_digest)
+        for index, descriptor in enumerate(layers):
+            if time.monotonic() > deadline: raise TimeoutError('image import deadline exceeded')
+            media = descriptor.get('mediaType')
+            if media not in ('application/vnd.oci.image.layer.v1.tar+gzip', 'application/vnd.docker.image.rootfs.diff.tar.gzip', 'application/vnd.oci.image.layer.v1.tar'):
+                raise ValueError('unsupported layer compression or foreign layer')
+            blob = root / ('blob-' + str(index))
+            with blob.open('wb') as output:
+                size = proxy_download(endpoint, 'blobs/' + descriptor['digest'], output, 4 * 1024**3, descriptor['digest'])
+            if size != descriptor['size']: raise ValueError('layer size mismatch')
+            layer_names.append((blob, descriptor['digest']))
+            hasher = hashlib.sha256()
+            with (gzip.open(blob, 'rb') if media.endswith('gzip') else blob.open('rb')) as inp:
+                while True:
+                    chunk = inp.read(65536)
+                    if not chunk: break
+                    if time.monotonic() > deadline: raise TimeoutError('image import deadline exceeded')
+                    uncompressed_total += len(chunk)
+                    if uncompressed_total > 12 * 1024**3: raise ValueError('uncompressed image budget exceeded')
+                    hasher.update(chunk)
+            if 'sha256:' + hasher.hexdigest() != diff_ids[index]: raise ValueError('layer diff ID mismatch')
+        index = {'schemaVersion': 2, 'manifests': [{'mediaType': manifest['mediaType'], 'digest': manifest_digest,
+                 'size': manifest_path.stat().st_size, 'annotations': {'io.containerd.image.name': 'docker.io/library/' + target,
+                 'org.opencontainers.image.ref.name': target}}]}
+        (root / 'index.json').write_text(json.dumps(index))
+        (root / 'oci-layout').write_text('{"imageLayoutVersion":"1.0.0"}')
+        archive = root / 'image.tar'
+        with tarfile.open(archive, 'w') as out:
+            for name in ('index.json', 'oci-layout'): out.add(root / name, arcname=name, recursive=False)
+            for source, blob_digest in [(config_path, config['digest']), (manifest_path, manifest_digest), *layer_names]:
+                out.add(source, arcname='blobs/sha256/' + blob_digest.split(':', 1)[1], recursive=False)
+        run(['load', '--input', str(archive)], 600)
+    image_id = run(['image', 'inspect', '--format', '{{.Id}}', target])
+    if image_id not in (config['digest'], manifest_digest): raise ValueError('imported image identity mismatch')
+    # Classic Docker IDs identify config, modern containerd IDs identify manifest.
+    if image_id == manifest_digest:
+        descriptor = json.loads(run(['image', 'inspect', '--format', '{{json .Descriptor}}', target]))
+        if not isinstance(descriptor, dict) or descriptor.get('digest') != manifest_digest:
+            raise ValueError('imported image descriptor mismatch')
+    tags = json.loads(run(['image', 'inspect', '--format', '{{json .RepoTags}}', target]))
+    if not isinstance(tags, list) or target not in tags: raise ValueError('imported image tag missing')
+    return target
 
 
 def version_parts(value):
@@ -49,8 +243,8 @@ def version_parts(value):
     return tuple(int(x) for x in value.split('.'))
 
 
-def latest_version():
-    return bounded_discovery(_fetch_latest_version)
+def latest_version(proxy=None):
+    return bounded_discovery(lambda: _fetch_latest_version(proxy))
 
 
 def bounded_discovery(operation):
@@ -81,13 +275,20 @@ def bounded_discovery(operation):
     return value
 
 
-def _fetch_latest_version():
+def _fetch_latest_version(proxy=None):
     # Fixed TLS endpoint, no redirects, bounded response and an absolute deadline.
     # Trust is GitHub's account and the host TLS trust store, not release signatures.
     deadline = time.monotonic() + 15
-    conn = http.client.HTTPSConnection(RELEASE_HOST, timeout=10, context=ssl.create_default_context())
+    url = 'https://' + RELEASE_HOST + RELEASE_PATH
+    if proxy and proxy['github']['mode'] != 'direct':
+        url = proxy['github']['url'].rstrip('/') + '/' + url
+    endpoint = urlsplit(url)
+    connection_type = http.client.HTTPSConnection if endpoint.scheme == 'https' else http.client.HTTPConnection
+    options = {'timeout': 10}
+    if endpoint.scheme == 'https': options['context'] = ssl.create_default_context()
+    conn = connection_type(endpoint.hostname, endpoint.port, **options)
     try:
-        conn.request('GET', RELEASE_PATH, headers={'Accept': 'application/vnd.github+json',
+        conn.request('GET', endpoint.path, headers={'Accept': 'application/vnd.github+json',
                      'User-Agent': 'napcat-docker-updater', 'Accept-Encoding': 'identity'})
         sock = conn.sock
         response = conn.getresponse()
@@ -178,7 +379,7 @@ def _official_digest(version):
     return OFFICIAL + '@' + digest
 
 
-def resolve_digest(version, source, expected_digest=None):
+def resolve_digest(version, source, expected_digest=None, proxy=None):
     version_parts(version)
     if source not in SOURCES:
         raise ValueError('invalid source')
@@ -186,10 +387,14 @@ def resolve_digest(version, source, expected_digest=None):
     if expected_digest is not None and official_ref.split('@', 1)[1] != expected_digest:
         raise ValueError('release digest changed since preview')
     target = SOURCES[source] + '@' + official_ref.split('@', 1)[1]
-    run(['pull', target], 600)
-    pulled = json.loads(run(['image', 'inspect', '--format', '{{json .RepoDigests}}', target]))
-    if not isinstance(pulled, list) or not all(isinstance(d, str) for d in pulled) or target not in pulled:
-        raise ValueError('pulled image digest does not match fixed repository')
+    if proxy and proxy['docker']['mode'] != 'direct':
+        target = import_proxy_image(proxy['docker']['url'], official_ref)
+    else:
+        run(['pull', target], 600)
+    if not target.startswith('napcat-updater-verified:'):
+        pulled = json.loads(run(['image', 'inspect', '--format', '{{json .RepoDigests}}', target]))
+        if not isinstance(pulled, list) or not all(isinstance(d, str) for d in pulled) or target not in pulled:
+            raise ValueError('pulled image digest does not match fixed repository')
     image_id = run(['image', 'inspect', '--format', '{{.Id}}', target])
     if not ID.fullmatch(image_id):
         raise ValueError('cannot identify pulled image')
@@ -290,7 +495,7 @@ def load_policy():
         raise ValueError('invalid generation')
     if not all(isinstance(p[k], str) and NAME.fullmatch(p[k]) for k in ('project', 'service')):
         raise ValueError('invalid project or service')
-    if not isinstance(p['image'], str) or not IMAGE.fullmatch(p['image']) or p['image'].startswith('-'):
+    if not isinstance(p['image'], str) or not IMAGE.fullmatch(p['image']) or '@sha256:' not in p['image'] or p['image'].startswith('-'):
         raise ValueError('image must be a repository pinned by sha256 digest')
     if p['compose_file'] != str(COMPOSE_FILE) or not os.path.isfile(COMPOSE_FILE):
         raise ValueError('compose_file must be the fixed updater-managed file')
@@ -415,6 +620,12 @@ def perform(source='ghcr', expected_version=None, expected_digest=None):
                 status('rate_limited', 'rate limited; retry later', retryAt=read_json(last)['time'] + 60)
                 return
             atomic_json(last, {'time': now})
+            try:
+                proxy = load_proxy_config()
+            except (ValueError, OSError, TypeError) as error:
+                journal_error('preflight', error)
+                status('failed', 'proxy configuration invalid or unsupported; administrator must correct settings')
+                return
             p = load_policy()
             # An administrator must establish the initial known-good baseline offline.
             # Missing/corrupt state cannot silently reset the anti-downgrade floor.
@@ -434,7 +645,7 @@ def perform(source='ghcr', expected_version=None, expected_digest=None):
             if source not in SOURCES:
                 raise ValueError('invalid source')
             try:
-                version = latest_version()
+                version = latest_version() if proxy['github']['mode'] == 'direct' else latest_version(proxy)
                 version_parts(version)
             except Exception as error:
                 journal_error('preflight', error)
@@ -451,7 +662,7 @@ def perform(source='ghcr', expected_version=None, expected_digest=None):
                     if expected_digest is not None and same_version_ref.split('@', 1)[1] != expected_digest:
                         status('failed', 'release digest changed since preview; review again')
                         return
-                    installed_ref = previous['image'].split('@', 1)[1]
+                    installed_ref = image_digest(previous['image'])
                     if same_version_ref.split('@', 1)[1] != installed_ref:
                         raise ValueError('published digest changed for the installed version; administrator review required')
                 except ValueError:
@@ -487,7 +698,8 @@ def perform(source='ghcr', expected_version=None, expected_digest=None):
                 if not ID.fullmatch(approved_id) or old_id != approved_id:
                     raise ValueError('current image differs from committed generation')
                 try:
-                    official_ref, target, new_id = resolve_digest(version, source, expected_digest)
+                    official_ref, target, new_id = (resolve_digest(version, source, expected_digest, proxy) if proxy['docker']['mode'] != 'direct'
+                                                    else resolve_digest(version, source, expected_digest))
                 except Exception as error:
                     journal_error('preflight', error)
                     status('failed', 'image discovery or pull failed; retry later')
@@ -644,7 +856,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self.answer(429, {'error': 'rate limited'})
                 preview_time = now
             try:
-                version = latest_version()
+                proxy = load_proxy_config()
+                version = latest_version() if proxy['github']['mode'] == 'direct' else latest_version(proxy)
                 digest = bounded_discovery(lambda: _official_digest(version)).split('@', 1)[1]
                 return self.answer(200, {'version': version, 'digest': digest})
             except Exception as error:
