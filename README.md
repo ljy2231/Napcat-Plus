@@ -6,17 +6,17 @@
 
 ## 安装
 
-需要 Linux amd64、Docker 和 Docker Compose，以及 Docker 和安装目录的写入权限（通常使用 root）。
+正式版 v0.6.3 需要 Linux amd64、Docker 和 Docker Compose。安装终端控制台和使用镜像站需要 Python 3。**网页仅检查版本，不提供 Docker 更新操作。**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ljy2231/Napcat-Plus/main/deploy/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/ljy2231/Napcat-Plus/main/deploy/install.sh | sudo bash
 ```
 
-脚本会拉取官方 GHCR 镜像、生成 WebUI Token 并启动容器，最后打印访问地址和 Token。默认端口 `6099`，数据保存在 `/opt/napcat-plus` 下的 `qq/`、`config/`、`plugins/`。
+脚本会拉取 `ghcr.io/ljy2231/napcat-plus:v0.6.3`、生成 WebUI Token 并启动容器，最后打印访问地址和 Token。安装时提示 `请设置端口:(默认6099)`，按回车或无交互终端时默认使用 `6099`。默认同时发布到 `0.0.0.0:6099` 和 `[::]:6099`。请同时限制 IPv4 和 IPv6 的访问来源。数据保存在 `/opt/napcat-plus` 下的 `qq/`、`config/`、`plugins/`。
 
 默认直连官方 GHCR。生成或沿用 Token 后，交互终端会询问「是否使用镜像站拉取（y/N）」；选择 `y` 后检测候选站，列出可用状态和耗时，再输入序号选择，`0` 使用官方直连。通过 `curl | bash` 安装时从 `/dev/tty` 读取选择，不读取管道中的脚本内容；没有交互终端时默认直连。
 
-候选站包括用户指定的 `http://hub.002230.xyz:50000/`、`https://hub.mcydc.xyz/`，以及 [南京大学 GHCR 镜像](https://doc.nju.edu.cn/books/e1654/page/ghcr) 和 `https://ghcr.dockerproxy.net/`。站点可能随时失效，脚本每次检测目标镜像清单与官方摘要是否一致，不保证完整下载速度。第三方 HTTP 流量可被观察或篡改；下载仍核验官方摘要，不修改全机 Docker 配置、不发送账号 Token。选择镜像站需要 Python 3，并仍需访问官方 GHCR 取得可信摘要；自定义非官方镜像不使用此镜像站功能。不要将 WebUI 无保护地暴露到公网。
+候选站包括用户指定的 `https://hub.002230.xyz:50000/`、`https://hub.mcydc.xyz/`，以及 [南京大学 GHCR 镜像](https://doc.nju.edu.cn/books/e1654/page/ghcr) 和 `https://ghcr.dockerproxy.net/`。站点可能随时失效，脚本每次检测目标镜像清单与官方摘要是否一致，不保证完整下载速度。四个候选站均使用 HTTPS；下载仍核验官方摘要，不修改全机 Docker 配置、不发送账号 Token。选择镜像站需要 Python 3，并仍需访问官方 GHCR 取得可信摘要；自定义非官方镜像不使用此镜像站功能。不要将 WebUI 无保护地暴露到公网。
 
 可通过环境变量调整安装配置：
 
@@ -24,17 +24,29 @@ curl -fsSL https://raw.githubusercontent.com/ljy2231/Napcat-Plus/main/deploy/ins
 | --- | --- | --- |
 | `NAPCAT_PLUS_PORT` | `6099` | 宿主端口 |
 | `NAPCAT_PLUS_DIR` | `/opt/napcat-plus` | 安装及数据目录 |
-| `NAPCAT_PLUS_BIND` | `0.0.0.0` | 监听地址，反向代理后可设为 `127.0.0.1` |
+| `NAPCAT_PLUS_BIND` | IPv4 和 IPv6 全地址 | 显式指定时只绑定该地址；本机反向代理可设为 `127.0.0.1` |
 | `NAPCAT_PLUS_IMAGE` | 脚本固定的正式版本 | 指定容器镜像和版本 |
 | `NAPCAT_PLUS_MIRROR` | 交互询问，无终端时直连 | `direct` 或列表中候选站的完整 URL，用于无人值守安装 |
 
-重复安装会保留数据和 Token，但会重写 Compose 文件，覆盖手动修改的 Compose 配置。
+重复安装会保留数据和 Token。安装器只替换符合标准布局的 Compose 文件；手动修改过的配置请自行维护。旧版 `0.0.0.0` 单栈默认会增加 IPv6 监听，如需保留单栈请指定 `NAPCAT_PLUS_BIND=0.0.0.0`。升级前备份原配置，尤其注意保留自定义端口和监听地址。原本仅绑定本机的实例请继续显式设置 `NAPCAT_PLUS_BIND=127.0.0.1`。正式版和 Beta 使用不同的容器、目录和默认端口，请勿共用 QQ 数据。
+
+## 终端控制台
+
+在宿主机执行 `napcat-plus`，权限不足时用 `sudo napcat-plus`。可查看运行状态、端口和日志，启动、停止、重启容器，或调整双栈端口。修改端口需要短暂重建容器。若 `napcat-plus` 已被 Beta 等其他程序占用，请按安装提示使用 `napcat-plus-stable`，不会覆盖已有命令。
+
+只补装终端菜单，不拉取镜像、不替换正在运行的容器：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ljy2231/Napcat-Plus/main/deploy/install.sh | sudo bash -s -- --console-only
+```
+
+本版不安装宿主更新服务，不挂载更新器或 Docker socket。旧版已由宿主更新器接管的实例请先核对原有受管配置和备份，不要删除更新记录或强行覆盖安装。
 
 ## 使用与更新
 
 - **登录 QQ**：打开安装完成后显示的 WebUI 地址，使用 Token 进入控制台。
 - **连接 GSCore**：将服务加入同一 Docker 网络，填写 `ws://<GSCore服务名>:8765`。QQ 登录后检查连接状态；启用内置连接前停用旧桥接插件，避免重复收发。GSCore 需自行部署，仅连接可信实例，公网使用 `wss://` 和 Token。
-- **升级**：先停止实例并备份三个数据目录，再指定目标版本重新安装：
+- **手动升级**：网页版本检查只查询正式仓库的 Release。确认目标版本后，先停止实例，备份 Compose、`.env` 及三个数据目录，以 root 身份按原有安装参数重新安装：
 
 ```bash
 NAPCAT_PLUS_IMAGE='ghcr.io/ljy2231/napcat-plus:<目标版本标签>' \
@@ -85,14 +97,11 @@ QQ 侧状态显示默认开启，QQ 登录后在任意群聊或私聊发送 `#na
 - 「获取实时预览」使用当前未保存表单，不保存配置、不发送 QQ 消息。保存配置立即生效。
 - Docker 内统计受容器可见资源和文件系统影响，不保证等于宿主机总资源；网络速率不是带宽上限。磁盘容量不是所有物理硬盘之和。
 
-## 代理设置（0.5.6）
+## GitHub 代理设置
 
-系统配置 → 代理设置中可分别选择 GitHub 和 Docker 的「空（直连）」「使用内置代理」「自定义」。默认直连；保存立即应用，测试连接仅测试草稿、不保存。
+在「系统配置 → 代理设置」选择直连（默认）、内置代理或自定义 GitHub URL 前缀。保存后立即生效；测试只使用当前草稿。内置地址为 `https://hub.002230.xyz:50000/`，用于查询正式版发布信息，不影响 Docker 或宿主机网络配置。
 
-- GitHub URL 前缀用于控制台正式版本检查，例如 `http://hub.002230.xyz:50000/https://api.github.com/repos/ljy2231/Napcat-Plus/releases/latest`。
-- Docker 为 HubProxy 兼容的 registry 服务地址，例如 `http://hub.002230.xyz:50000/`，用于宿主网页更新器下载镜像，不修改全机 Docker daemon。首次仍需启用宿主更新器，安装代理设置页面不会自动授予宿主权限。
-- 内置代理为用户指定的第三方 HTTP 服务；可能观察或篡改流量，不发送账号 Token。Docker 下载仍需直连官方 GHCR 核验摘要，因此代理不替代官方信任校验；失败不偷偷回退。
-- 配置文件为数据配置目录中的 `console-proxy.json`。已有宿主更新服务需同步升级更新器程序，单独替换应用镜像不会更新宿主程序。
+第三方代理可看到请求内容，程序不会向代理发送账号 Token。建议使用 HTTPS，不要在地址中填写凭据。安装时的镜像站选择与网页代理设置相互独立。
 
 ## 说明与许可
 

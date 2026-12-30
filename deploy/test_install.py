@@ -21,7 +21,7 @@ import tempfile
 import unittest
 
 SCRIPTS = (Path(__file__).with_name("install.sh"),)
-UTILITIES = ("awk", "grep", "sed", "mkdir", "cat", "chmod", "seq", "head", "od", "tr", "mktemp", "rm")
+UTILITIES = ("mv", "cmp", "awk", "grep", "sed", "mkdir", "cat", "chmod", "seq", "head", "od", "tr", "mktemp", "rm")
 MOCK = r'''#!/usr/bin/python3
 import json, os, pathlib, sys
 name = pathlib.Path(sys.argv[0]).name
@@ -40,11 +40,11 @@ if name == "python3":
             sys.exit(1)
         candidates = [{"url": url, "ok": not bool(os.environ.get("MOCK_MIRROR_UNAVAILABLE")),
                        "latency_ms": index + 1, "error": "unavailable" if os.environ.get("MOCK_MIRROR_UNAVAILABLE") else ""}
-                      for index, url in enumerate(("http://hub.002230.xyz:50000/", "https://hub.mcydc.xyz/", "https://ghcr.nju.edu.cn/", "https://ghcr.dockerproxy.net/"))]
+                      for index, url in enumerate(("https://hub.002230.xyz:50000/", "https://hub.mcydc.xyz/", "https://ghcr.nju.edu.cn/", "https://ghcr.dockerproxy.net/"))]
         output = args[args.index("--output") + 1]
         pathlib.Path(output).write_text(json.dumps({"image": image, "digest": "sha256:" + "a" * 64,
                                                  "candidates": candidates}))
-        print("0) 直连官方 GHCR\n1) http://hub.002230.xyz:50000/\n2) https://hub.mcydc.xyz/\n3) https://ghcr.nju.edu.cn/\n4) https://ghcr.dockerproxy.net/")
+        print("0) 直连官方 GHCR\n1) https://hub.002230.xyz:50000/\n2) https://hub.mcydc.xyz/\n3) https://ghcr.nju.edu.cn/\n4) https://ghcr.dockerproxy.net/")
         sys.exit(0)
     if operation == "pull":
         if os.environ.get("MOCK_MIRROR_PULL_FAIL") or os.environ.get("MOCK_MIRROR_UNAVAILABLE"):
@@ -59,7 +59,7 @@ if name == "docker":
     if args == ["info"]:
         sys.exit(int(os.environ.get("MOCK_INFO_FAIL", "0")))
 if name == "docker" and "image" in args and "inspect" in args:
-    version = os.environ.get("MOCK_IMAGE_VERSION", "0.5.6")
+    version = os.environ.get("MOCK_IMAGE_VERSION", "0.6.3")
     if version:
         print("NAPCAT_PLUS_VERSION=" + version)
     sys.exit(0)
@@ -108,6 +108,13 @@ class InstallerTests(unittest.TestCase):
         env.update(options or {})
         # Prevent callers accidentally bypassing the temporary-directory guard.
         self.assertEqual(env["NAPCAT_PLUS_DIR"], str(directory))
+        # Never install a real host command, including when tests run as root.
+        source = script.read_text().replace('/usr/local/bin/napcat-plus', str(self.bin / 'napcat-plus'))
+        source = source.replace('reversed(path.parents)', '[path.parent]').replace('st.st_uid or', 'st.st_uid != os.getuid() or').replace('$EUID == 0', '1 == 1')
+        self.assertIn(f'local dest={self.bin}/napcat-plus', source)
+        source = source.replace('/etc/napcat-docker-updater', str(self.root / 'legacy'))
+        script = self.root / 'install.sh'
+        script.write_text(source)
         command = ["/bin/bash", str(script), *args]
         if pipe_script:
             command = ["/bin/bash", "-s", "--", *args]
@@ -120,7 +127,7 @@ class InstallerTests(unittest.TestCase):
             master, slave = pty.openpty()
             terminal_output = bytearray()
             feed_errors = []
-            prompts = ("是否使用镜像站拉取（y/N）: ", "请选择镜像站序号（默认 0）: ")
+            prompts = ("请设置端口:(默认6099) ", "是否使用镜像站拉取（y/N）: ", "请选择镜像站序号（默认 0）: ")
             def configure_terminal():
                 os.setsid()
                 fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
@@ -164,6 +171,50 @@ class InstallerTests(unittest.TestCase):
         calls = [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
         return result, calls, resolved
 
+    def test_ipv6_bind_and_readiness(self):
+        result, calls, path = self.run_installer(SCRIPTS[0], options={'NAPCAT_PLUS_BIND': '::1'})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(['curl', '-fsS', 'http://[::1]:6099/webui/'], calls)
+        self.assertIn('http://[::1]:6099/webui/', result.stdout)
+        self.assertNotIn('0.0.0.0:', (path / 'compose.yaml').read_text())
+
+    def test_console_only_preserves_foreign_commands(self):
+        dest = self.bin / 'napcat-plus'
+        dest.write_text('# Beta host console')
+        result, calls, path = self.run_installer(SCRIPTS[0], args=('--console-only',), pipe_script=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(path.exists())
+        self.assertEqual(calls, [])
+        self.assertEqual(dest.read_text(), '# Beta host console')
+        fallback = self.bin / 'napcat-plus-stable'
+        self.assertEqual(fallback.read_bytes(), SCRIPTS[0].with_name('napcat-plus').read_bytes())
+        fallback.write_text('other command')
+        result, _, _ = self.run_installer(SCRIPTS[0], args=('--console-only',))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(fallback.read_text(), 'other command')
+
+    def test_legacy_and_manual_layouts(self):
+        result, _, path = self.run_installer(SCRIPTS[0])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.bin / 'napcat-plus').is_file())
+        compose = path / 'compose.yaml'
+        dual = compose.read_text()
+        self.assertIn('"[::]:6099:6099"', dual)
+        compose.write_text(dual.replace('      - "[::]:6099:6099"\n', '').replace('v0.6.3', 'v0.5.6'))
+        result, _, _ = self.run_installer(SCRIPTS[0])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(compose.read_text(), dual)
+        for manual in (dual + '# customized', dual.replace('napcat-plus', 'napcat-plus-beta')):
+            compose.write_text(manual)
+            result, calls, _ = self.run_installer(SCRIPTS[0])
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(any('pull' in call for call in calls))
+            self.assertEqual(compose.read_text(), manual)
+        (self.root / 'legacy').mkdir()
+        result, calls, _ = self.run_installer(SCRIPTS[0])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(calls, [])
+
     def test_absolute_path_custom_settings_and_arguments(self):
         for script in SCRIPTS:
             with self.subTest(script=script.name), tempfile.TemporaryDirectory(dir=self.root) as work:
@@ -196,8 +247,8 @@ class InstallerTests(unittest.TestCase):
                 env_text = (path / ".env").read_text()
                 self.assertRegex(env_text, r"\AWEBUI_TOKEN=[0-9a-f]{48}\nTZ=Asia/Shanghai\n\Z")
                 self.assertEqual(stat.S_IMODE((path / ".env").stat().st_mode), 0o600)
-                self.assertIn("image: ghcr.io/ljy2231/napcat-plus:v0.5.6", (path / "compose.yaml").read_text())
-                self.assertIn(["docker", "pull", "ghcr.io/ljy2231/napcat-plus:v0.5.6"], calls)
+                self.assertIn("image: ghcr.io/ljy2231/napcat-plus:v0.6.3", (path / "compose.yaml").read_text())
+                self.assertIn(["docker", "pull", "ghcr.io/ljy2231/napcat-plus:v0.6.3"], calls)
                 self.assertIn(f"数据目录 : {path}/", result.stdout)
 
     def test_existing_data_and_token_are_preserved_on_reinstall(self):
@@ -210,7 +261,7 @@ class InstallerTests(unittest.TestCase):
                 for name in ("qq", "config", "plugins"):
                     (path / name).mkdir()
                     (path / name / "data").write_text("keep " + name)
-                (path / "compose.yaml").write_text("old compose")
+                self.assertEqual(self.run_installer(script, directory=path)[0].returncode, 0)
                 result, _, _ = self.run_installer(script, directory=path, options={"NAPCAT_PLUS_TOKEN": "new-token"})
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual((path / ".env").read_text(), original_env)
@@ -226,7 +277,7 @@ class InstallerTests(unittest.TestCase):
                 result, calls, path = self.run_installer(script, directory=Path("fallback") / script.stem,
                                                          options={"MOCK_COMPOSE_VERSION_FAIL": "1"})
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn(["docker", "pull", "ghcr.io/ljy2231/napcat-plus:v0.5.6"], calls)
+                self.assertIn(["docker", "pull", "ghcr.io/ljy2231/napcat-plus:v0.6.3"], calls)
                 self.assertIn(["docker-compose", "-f", str(path / "compose.yaml"), "up", "-d"], calls)
 
     def test_prerequisite_and_port_failures(self):
@@ -266,7 +317,7 @@ class InstallerTests(unittest.TestCase):
                         self.assertFalse(any("up" in call for call in calls))
 
     def test_official_image_is_pulled_directly_without_external_requests(self):
-        official = "ghcr.io/ljy2231/napcat-plus:v0.5.6"
+        official = "ghcr.io/ljy2231/napcat-plus:v0.6.3"
         result, calls, path = self.run_installer(SCRIPTS[0])
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual([call for call in calls if call[:2] == ["docker", "pull"]],
@@ -275,7 +326,7 @@ class InstallerTests(unittest.TestCase):
         self.assertFalse(any(call[:2] == ["docker", "tag"] for call in calls))
         self.assertTrue(all(call[-1] == "http://127.0.0.1:6099/webui/"
                             for call in calls if call[0] == "curl"))
-        self.assertIn("已校验镜像版本：0.5.6", result.stdout)
+        self.assertIn("已校验镜像版本：0.6.3", result.stdout)
         inspect_index = next(i for i, call in enumerate(calls)
                              if call[:3] == ["docker", "image", "inspect"])
         start_index = next(i for i, call in enumerate(calls) if "up" in call)
@@ -286,7 +337,7 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(any(call[0] == "python3" for call in calls))
         self.assertEqual([call for call in calls if call[:2] == ["docker", "pull"]],
-                         [["docker", "pull", "ghcr.io/ljy2231/napcat-plus:v0.5.6"]])
+                         [["docker", "pull", "ghcr.io/ljy2231/napcat-plus:v0.6.3"]])
         self.assertTrue(all(call[-1] == "http://127.0.0.1:6099/webui/"
                             for call in calls if call[0] == "curl"))
 
@@ -297,7 +348,7 @@ class InstallerTests(unittest.TestCase):
         self.assertFalse(any(call[0] == "python3" for call in calls))
 
     def test_piped_installer_uses_controlling_tty_for_mirror_selection(self):
-        result, calls, _ = self.run_installer(SCRIPTS[0], pipe_script=True, tty_answers=("y", "4"))
+        result, calls, _ = self.run_installer(SCRIPTS[0], pipe_script=True, tty_answers=("8123", "y", "4"))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("PIPE_REMAINDER_EXECUTED", result.stdout)
         pulls = [call for call in calls if call[0] == "python3" and "pull" in call]
@@ -306,20 +357,20 @@ class InstallerTests(unittest.TestCase):
         self.assertFalse(any(call[:2] == ["docker", "pull"] for call in calls))
 
     def test_terminal_default_declines_without_calling_helper(self):
-        result, calls, _ = self.run_installer(SCRIPTS[0], tty_answers=("",))
+        result, calls, _ = self.run_installer(SCRIPTS[0], tty_answers=("", ""))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(any(call[0] == "python3" for call in calls))
-        self.assertIn(["docker", "pull", "ghcr.io/ljy2231/napcat-plus:v0.5.6"], calls)
+        self.assertIn(["docker", "pull", "ghcr.io/ljy2231/napcat-plus:v0.6.3"], calls)
 
     def test_explicit_direct_mirror_skips_helper(self):
         result, calls, _ = self.run_installer(SCRIPTS[0], options={"NAPCAT_PLUS_MIRROR": "direct"})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(any(call[0] == "python3" for call in calls))
-        self.assertIn(["docker", "pull", "ghcr.io/ljy2231/napcat-plus:v0.5.6"], calls)
+        self.assertIn(["docker", "pull", "ghcr.io/ljy2231/napcat-plus:v0.6.3"], calls)
 
     def test_known_mirror_selection_probes_imports_then_starts(self):
-        official = "ghcr.io/ljy2231/napcat-plus:v0.5.6"
-        for index, mirror in enumerate(("http://hub.002230.xyz:50000/", "https://hub.mcydc.xyz/", "https://ghcr.nju.edu.cn/", "https://ghcr.dockerproxy.net/")):
+        official = "ghcr.io/ljy2231/napcat-plus:v0.6.3"
+        for index, mirror in enumerate(("https://hub.002230.xyz:50000/", "https://hub.mcydc.xyz/", "https://ghcr.nju.edu.cn/", "https://ghcr.dockerproxy.net/")):
             with self.subTest(mirror=mirror):
                 result, calls, path = self.run_installer(SCRIPTS[0], directory=Path("mirrors") / str(index),
                                                        options={"NAPCAT_PLUS_MIRROR": mirror})
@@ -344,7 +395,7 @@ class InstallerTests(unittest.TestCase):
         for index, failure in enumerate(("MOCK_MIRROR_PROBE_FAIL", "MOCK_MIRROR_UNAVAILABLE", "MOCK_MIRROR_PULL_FAIL")):
             with self.subTest(failure=failure):
                 result, calls, _ = self.run_installer(SCRIPTS[0], directory=Path("mirror-fail") / str(index), options={
-                    "NAPCAT_PLUS_MIRROR": "http://hub.002230.xyz:50000/", failure: "1"})
+                    "NAPCAT_PLUS_MIRROR": "https://hub.002230.xyz:50000/", failure: "1"})
                 self.assertNotEqual(result.returncode, 0)
                 self.assertFalse(any(call[:2] == ["docker", "pull"] or "up" in call for call in calls))
                 self.assertFalse(any(call[0] == "curl" and "127.0.0.1" in call[-1] for call in calls))
@@ -366,7 +417,7 @@ class InstallerTests(unittest.TestCase):
     def test_mirror_rejects_unsupported_url_and_custom_image(self):
         cases = [
             {"NAPCAT_PLUS_MIRROR": "https://untrusted.example/"},
-            {"NAPCAT_PLUS_MIRROR": "http://hub.002230.xyz:50000/", "NAPCAT_PLUS_IMAGE": "registry.example/app:v1"},
+            {"NAPCAT_PLUS_MIRROR": "https://hub.002230.xyz:50000/", "NAPCAT_PLUS_IMAGE": "registry.example/app:v1"},
             {"NAPCAT_PLUS_MIRROR": "https://hub.mcydc.xyz/", "NAPCAT_PLUS_IMAGE": "ghcr.io/ljy2231/napcat-plus:latest"},
         ]
         for index, options in enumerate(cases):

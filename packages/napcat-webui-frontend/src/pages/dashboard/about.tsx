@@ -16,7 +16,6 @@ import { IoRocketSharp } from 'react-icons/io5';
 
 import { ConsoleBrand } from '@/components/console-ui';
 import { ConsoleUpdatePanel } from '@/components/console-update';
-import { DockerUpdatePanel } from '@/components/docker-update';
 import ConsoleManager from '@/controllers/console_manager';
 import WebUIManager from '@/controllers/webui_manager';
 
@@ -102,7 +101,6 @@ export default function AboutPage () {
         {/* 左侧：介绍与特性 */}
         <div className='lg:col-span-2 space-y-6'>
           <ConsoleUpdatePanel />
-          <DockerUpdatePanel />
           <Card shadow='sm' className={cardStyle}>
             <CardHeader className='pb-0 pt-4 px-4 flex-col items-start'>
               <h2 className='text-lg font-bold'>项目简介</h2>

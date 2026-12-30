@@ -13,7 +13,7 @@ ROOT = Path(__file__).parent
 spec = importlib.util.spec_from_file_location('install_mirrors', ROOT / 'install-mirrors.py')
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
-IMAGE = m.OFFICIAL + ':v0.5.5'
+IMAGE = m.OFFICIAL + ':v0.6.3'
 D = 'sha256:' + 'a' * 64
 C = 'sha256:' + 'b' * 64
 
@@ -26,8 +26,10 @@ class MirrorsTests(unittest.TestCase):
         self.assertEqual(base64.b64encode(gzip.compress((ROOT / 'install-mirrors.py').read_bytes(), mtime=0)).decode(), payload)
 
     def test_fixed_project_and_paths(self):
-        self.assertEqual(m.image_version(IMAGE), 'v0.5.5')
-        for value in ['ghcr.io/other/image:v0.5.5', m.OFFICIAL + ':latest', m.OFFICIAL + ':v01.2.3', m.OFFICIAL + ':v1.2.3/evil']:
+        self.assertTrue(all(url.startswith('https://') for url in m.CANDIDATES))
+        with self.assertRaises(ValueError): m.request('http://test.invalid', io.BytesIO(), 1)
+        self.assertEqual(m.image_version(IMAGE), 'v0.6.3')
+        for value in ['ghcr.io/other/image:v0.6.3', m.OFFICIAL + ':latest', m.OFFICIAL + ':v01.2.3', m.OFFICIAL + ':v1.2.3/evil']:
             with self.assertRaises(ValueError): m.image_version(value)
         self.assertIn('/v2/ghcr.io/ljy2231/napcat-plus/', m.object_url(m.CANDIDATES[0], 'manifests', D))
         self.assertIn('/v2/ljy2231/napcat-plus/', m.object_url(m.CANDIDATES[2], 'manifests', D))
@@ -65,7 +67,7 @@ class MirrorsTests(unittest.TestCase):
         calls = []
         def run(args, **kwargs):
             calls.append(args)
-            if '.Config.Env' in ' '.join(args): return json.dumps(['NAPCAT_PLUS_VERSION=0.5.5'])
+            if '.Config.Env' in ' '.join(args): return json.dumps(['NAPCAT_PLUS_VERSION=0.6.3'])
             return ''
         mirror = m.CANDIDATES[2]
         manifest = {'schemaVersion': 2, 'mediaType': m.TYPES[2], 'config': {'digest': C}}
@@ -121,9 +123,9 @@ class MirrorsTests(unittest.TestCase):
             def request(self, *args, **kwargs): pass
             def getresponse(self): return Response()
             def close(self): pass
-        with patch.object(m.http.client, 'HTTPConnection', Conn):
-            with self.assertRaises(ValueError): m.request('http://test.invalid/object', io.BytesIO(), 2)
-            with self.assertRaises(ValueError): m.request('http://test.invalid/object', io.BytesIO(), 10, expected=D)
+        with patch.object(m.http.client, 'HTTPSConnection', Conn):
+            with self.assertRaises(ValueError): m.request('https://test.invalid/object', io.BytesIO(), 2)
+            with self.assertRaises(ValueError): m.request('https://test.invalid/object', io.BytesIO(), 10, expected=D)
 
 
 if __name__ == '__main__': unittest.main()

@@ -1,0 +1,177 @@
+#!/usr/bin/python3 -I
+# Napcat-Plus Stable host console v1
+"""Host-side menu. Operates only on the local Stable Compose service."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import tempfile
+
+NAME = 'napcat-plus'
+MARKERS = ('/etc/napcat-docker-updater', '/var/lib/napcat-docker-updater', '/var/lib/napcat-updater-setup')
+TEMPLATE = '''name: napcat-plus
+services:
+  napcat:
+    image: ${IMAGE}
+    container_name: napcat-plus
+    hostname: napcat-plus
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NAPCAT_PLUS_PINNED: "1"
+    ports:
+${PUBLISH}
+    volumes:
+      - ./qq:/app/.config/QQ
+      - ./config:/app/napcat/config
+      - ./plugins:/app/napcat/plugins
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:6099/webui/ >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 45s
+      retries: 3
+'''
+DOCKER = '/usr/bin/docker'
+
+
+def docker(*args, capture=False):
+    return subprocess.run([DOCKER, *args], check=True, text=True, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE if capture else None,
+                          env={'PATH': '/usr/sbin:/usr/bin:/sbin:/bin'}).stdout
+
+
+def inspect_stable():
+    info = json.loads(docker('inspect', '--type', 'container', NAME, capture=True))[0]
+    labels = info['Config']['Labels']
+    if ('napcat-plus-beta' in info['Config']['Image'] or info['Name'] != '/' + NAME or labels.get('com.docker.compose.project') != NAME
+            or labels.get('com.docker.compose.service') != 'napcat'):
+        raise ValueError('容器不属于 Stable 项目')
+    return info
+
+
+def change_port(old, image, port):
+    if not 1 <= port <= 65535 or not re.fullmatch(r'[A-Za-z0-9._:/@+-]+', image):
+        raise ValueError('镜像或端口无效')
+    match = re.search(rb'^      - "0\.0\.0\.0:([0-9]{1,5}):6099"$', old, re.M)
+    if not match:
+        raise ValueError('不会自动扩大自定义监听范围')
+
+    def render(number, dual=True):
+        ports = f'      - "0.0.0.0:{number}:6099"'
+        if dual:
+            ports += f'\n      - "[::]:{number}:6099"'
+        return TEMPLATE.replace('${IMAGE}', image).replace('${PUBLISH}', ports).encode()
+
+    current = int(match[1])
+    if old not in (render(current), render(current, False)):
+        raise ValueError('Compose 已手动修改，请手动调整端口')
+    return render(port)
+
+
+def write_config(path, data):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(f.name, path)
+
+
+def apply_port(path, info, port):
+    old = path.read_bytes()
+    image = info['Config']['Image']
+    updated = change_port(old, image, port)
+    if old == updated:
+        print('已使用该双栈端口。')
+        return
+    if docker('image', 'inspect', '--format', '{{.Id}}', image, capture=True).strip() != info['Image']:
+        raise ValueError('本地镜像与运行容器不同')
+    compose = ['compose', '-p', NAME, '-f', str(path), 'up', '-d', '--no-build', '--pull', 'never',
+               '--no-deps', '--wait', '--wait-timeout', '120', 'napcat']
+    if path.read_bytes() != old or inspect_stable()['Id'] != info['Id']:
+        raise ValueError('配置或容器已发生变化')
+    try:
+        write_config(path, updated)
+        docker(*compose)
+        if inspect_stable()['Image'] != info['Image']:
+            raise ValueError('镜像发生变化')
+    except (Exception, KeyboardInterrupt):
+        if path.read_bytes() == updated:
+            print('端口切换未成功，正在恢复原配置。')
+            write_config(path, old)
+            docker(*compose)
+        raise
+    print(f'已切换至双栈端口 {port}。')
+
+
+def reconfigure(info):
+    if os.geteuid() or any(os.path.lexists(marker) for marker in MARKERS):
+        raise ValueError('需要 root 和非历史受管部署')
+    labels = info['Config']['Labels']
+    root = Path(labels['com.docker.compose.project.working_dir'])
+    path = root / 'compose.yaml'
+    if (not root.is_absolute() or root.resolve() != root or '/opt/napcat-plus-beta' in str(root)
+            or labels['com.docker.compose.project.config_files'] != str(path) or not info['State']['Running']):
+        raise ValueError('不支持此部署或服务未运行')
+    for item in (*root.parents, root, path, root / '.env'):
+        st = item.lstat()
+        directory = item in path.parents
+        if (st.st_uid or st.st_mode & 0o022 or
+                not (stat.S_ISDIR(st.st_mode) if directory else stat.S_ISREG(st.st_mode))):
+            raise ValueError('配置路径或权限不安全')
+    value = input('请设置端口:(默认6099) ').strip() or '6099'
+    if not re.fullmatch('[0-9]{1,5}', value) or not 1 <= int(value) <= 65535:
+        raise ValueError('端口无效，应为 1–65535。')
+    if input(f'将对所有 IPv4 和 IPv6 地址开放 {int(value)} 端口并重建容器。确认？(y/N) ').lower() != 'y':
+        return
+    fd = os.open(root, os.O_DIRECTORY | os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        apply_port(path, info, int(value))
+    finally:
+        os.close(fd)
+
+
+def main():
+    while True:
+        print('\n=== napcat-plus控制台 · 正式版 ===\n1) 运行状态和端口   2) 最近日志\n3) 启动             4) 停止\n5) 重启             6) 设置双栈端口     0) 退出')
+        choice = input('请选择: ').strip()
+        if choice == '0':
+            return
+        if choice not in ('1','2','3','4','5','6'):
+            print('无效选项。')
+            continue
+        try:
+            info = inspect_stable()
+            cid = info['Id']
+            if choice == '1':
+                state = info['State']
+                print(NAME, state['Status'], state.get('Health', {}).get('Status', ''))
+                for entry in info['Config']['Env']:
+                    if entry.startswith('NAPCAT_PLUS_VERSION='):
+                        print('版本:', entry.split('=', 1)[1])
+                docker('port', cid, '6099/tcp')
+            elif choice == '2':
+                docker('logs', '--tail', '80', cid)
+            elif choice == '6':
+                reconfigure(info)
+            else:
+                action = {'3': 'start', '4': 'stop', '5': 'restart'}[choice]
+                if action == 'start' or input('服务将中断，确认？(y/N) ').lower() == 'y':
+                    docker(action, cid)
+        except ValueError as exc:
+            print(exc)
+        except (OSError, KeyError, IndexError, TypeError, subprocess.CalledProcessError) as exc:
+            print('操作未完成，请检查正式版容器及 Docker 权限。', type(exc).__name__)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (EOFError, KeyboardInterrupt):
+        print()

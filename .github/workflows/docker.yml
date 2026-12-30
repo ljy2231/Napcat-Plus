@@ -12,7 +12,7 @@ on:
       version:
         description: Console version embedded in the image
         type: string
-        default: 0.5.3
+        default: 0.6.3
 
 permissions:
   contents: read
@@ -34,12 +34,16 @@ jobs:
 
       - name: Resolve version
         id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             VERSION="${GITHUB_REF#refs/tags/v}"
           else
-            VERSION="${{ inputs.version }}"
+            VERSION="$INPUT_VERSION"
           fi
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || exit 1
+          [[ "$VERSION" == "$(node -p "require('./package.json').version")" ]] || exit 1
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "Building console version: ${VERSION}"
 
@@ -87,7 +91,7 @@ jobs:
         run: |
           set -euo pipefail
           trap 'docker rm -f verify >/dev/null 2>&1 || true' EXIT
-          docker run -d --name verify -e WEBUI_TOKEN=verify-token-not-for-use -p 16099:6099 napcat-plus:verify
+          docker run -d --name verify -e WEBUI_TOKEN=verify-token-not-for-use -p 127.0.0.1:16099:6099 napcat-plus:verify
           for i in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:16099/webui/ >/dev/null 2>&1; then
               break
@@ -97,7 +101,7 @@ jobs:
           curl -fsS http://127.0.0.1:16099/webui/ >/dev/null
           docker inspect verify --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -Fx "NAPCAT_PLUS_VERSION=${EXPECTED_VERSION}"
           python3 - <<'PY'
-          import hashlib, json, os, urllib.request
+          import hashlib, json, os, urllib.request, urllib.error
           base = 'http://127.0.0.1:16099/api'
           payload = json.dumps({'hash': hashlib.sha256(b'verify-token-not-for-use.napcat').hexdigest()}).encode()
           req = urllib.request.Request(base + '/auth/login', data=payload, headers={'Content-Type': 'application/json'})
@@ -106,6 +110,16 @@ jobs:
           req = urllib.request.Request(base + '/Console/status', headers={'Authorization': 'Bearer ' + credential})
           with urllib.request.urlopen(req, timeout=10) as response:
               assert json.load(response)['data']['version'] == os.environ['EXPECTED_VERSION']
+          headers = {'Authorization': 'Bearer ' + credential}
+          req = urllib.request.Request(base + '/Console/update/check', headers=headers)
+          with urllib.request.urlopen(req, timeout=15) as response:
+              assert json.load(response)['data']['currentVersion'] == os.environ['EXPECTED_VERSION']
+          req = urllib.request.Request(base + '/Console/docker-update/status', headers=headers)
+          try:
+              with urllib.request.urlopen(req, timeout=10) as response:
+                  assert b'"enabled"' not in response.read()
+          except urllib.error.HTTPError as error:
+              assert error.code == 404
           PY
 
       - name: Publish the verified image

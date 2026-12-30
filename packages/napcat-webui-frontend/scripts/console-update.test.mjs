@@ -46,6 +46,7 @@ test('dashboard and about show available version and release link', () => {
   assert.match(card, /有新版本！/); assert.match(card, /最新版本/); assert.match(card, /v2/);
   const panel = render(components.ConsoleUpdatePanel, { data });
   assert.match(panel, /https:\/\/example.com\/release/);
+  assert.doesNotMatch(card + panel, /更新 Docker|Docker 更新|更新器未启用/);
 });
 
 test('stale, failed and loading checks never advertise current or update', () => {
@@ -53,7 +54,7 @@ test('stale, failed and loading checks never advertise current or update', () =>
   for (const result of [{ data, error: new Error('offline') }, { data, loading: true }, { data: update.parseConsoleUpdate({ ...valid, status: 'unknown' }) }]) {
     for (const component of [components.ConsoleVersionCard, components.ConsoleUpdatePanel]) {
       const html = render(component, result);
-      assert.doesNotMatch(html, /已是最新版本|有新版本！|更新 Docker/);
+      assert.doesNotMatch(html, /已是最新版本|有新版本！/);
     }
   }
   assert.match(render(components.ConsoleVersionCard, { data: update.parseConsoleUpdate({ ...valid, status: 'current' }) }), /已是最新版本/);

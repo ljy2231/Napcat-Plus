@@ -23,7 +23,7 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
-CANDIDATES = ('http://hub.002230.xyz:50000/', 'https://hub.mcydc.xyz/', 'https://ghcr.nju.edu.cn/', 'https://ghcr.dockerproxy.net/')
+CANDIDATES = ('https://hub.002230.xyz:50000/', 'https://hub.mcydc.xyz/', 'https://ghcr.nju.edu.cn/', 'https://ghcr.dockerproxy.net/')
 MIRROR_REPOS = {url: ('ghcr.io/ljy2231/napcat-plus' if index < 2 else 'ljy2231/napcat-plus') for index, url in enumerate(CANDIDATES)}
 OFFICIAL = 'ghcr.io/ljy2231/napcat-plus'
 DIGEST = re.compile(r'^sha256:[0-9a-f]{64}$')
@@ -47,13 +47,10 @@ def mirror_url(value):
 
 def request(url, output, limit, headers=None, expected=None, timeout=12):
     parsed = urlsplit(url)
-    if parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username or parsed.password or parsed.fragment:
+    if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password or parsed.fragment:
         raise ValueError('invalid endpoint')
-    cls = http.client.HTTPSConnection if parsed.scheme == 'https' else http.client.HTTPConnection
-    options = {'timeout': min(timeout, 15)}
-    if parsed.scheme == 'https':
-        options['context'] = ssl.create_default_context()
-    conn = cls(parsed.hostname, parsed.port, **options)
+    conn = http.client.HTTPSConnection(parsed.hostname, parsed.port, timeout=min(timeout, 15),
+                                       context=ssl.create_default_context())
     deadline = time.monotonic() + timeout
     try:
         conn.request('GET', parsed.path + ('?' + parsed.query if parsed.query else ''), headers=headers or HEADERS)

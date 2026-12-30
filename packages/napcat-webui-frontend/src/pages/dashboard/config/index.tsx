@@ -19,7 +19,7 @@ const sections = [
   { key: 'webui', title: '访问安全', description: '管理控制台登录凭据、Passkey 与双因素认证。修改凭据后需要重新登录。', group: '常用设置' },
   { key: 'appearance', title: '界面显示', description: '使用 Napcat-Plus 控制台的简洁外观，显示偏好仅保存在当前浏览器。', group: '常用设置' },
   { key: 'onebot', title: '消息与文件', description: '调整 OneBot 消息处理、文件传输与超时。连接端点在网络配置中管理。', group: '常用设置' },
-  { key: 'proxy', title: '代理设置', description: '分别设置 GitHub 与网页 Docker 更新的下载代理。', group: '部署与维护' },
+  { key: 'proxy', title: '代理设置', description: '设置 GitHub 版本检查代理。', group: '部署与维护' },
   { key: 'server', title: '服务与访问控制', description: '管理 WebUI 监听地址、登录限流和可信代理。Docker 端口映射仍需在宿主机调整。', group: '部署与维护' },
   { key: 'ssl', title: 'HTTPS 证书', description: '为 WebUI 配置 TLS。若已由反向代理终止 HTTPS，通常无需在此重复配置。', group: '部署与维护' },
   { key: 'backup', title: '配置备份', description: '导入或导出配置。完整 Docker 备份仍需单独备份 QQ、配置及插件持久化目录。', group: '部署与维护' },
@@ -71,7 +71,7 @@ export default function ConfigPage () {
         </ConsolePanel>
         <div className='console-panel text-sm text-default-500'>
           GSCore 的连接与诊断请前往 <Link className='text-primary underline' to='/gscore'>GSCore 集成</Link>；
-          版本检查和 Docker 更新请前往 <Link className='text-primary underline' to='/about'>关于与版本</Link>。
+          版本检查请前往 <Link className='text-primary underline' to='/about'>关于与版本</Link>。
         </div>
       </div>
     </div>
