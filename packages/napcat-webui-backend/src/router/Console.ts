@@ -9,7 +9,7 @@ import { ProxyConfigStore, testProxySettings } from '../helper/ProxySettings';
 import { githubProxyUrl } from '@/napcat-common/src/proxy';
 import { OB11PluginMangerAdapter } from '@/napcat-onebot/network/plugin-manger';
 import { checkConsoleVersion, resolveConsoleVersion } from '../helper/ConsoleVersion';
-const consoleVersion = resolveConsoleVersion(process.env['NAPCAT_PLUS_VERSION'], '0.6.3');
+const consoleVersion = resolveConsoleVersion(process.env['NAPCAT_PLUS_VERSION'], '0.6.4');
 
 const router = Router();
 const runtime = () => {

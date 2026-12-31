@@ -2,34 +2,60 @@ import { EventEmitter } from 'node:events';
 import https from 'node:https';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fetchPublicIp } from '../napcat-common/src/status-display/collector';
-afterEach(() => vi.restoreAllMocks());
-function response (status: number, chunks: string[]) {
-  const request = new EventEmitter() as EventEmitter & { destroy: ReturnType<typeof vi.fn>; };
-  request.destroy = vi.fn(() => request.emit('close'));
-  const get = vi.spyOn(https, 'get').mockImplementation((...args: unknown[]) => {
+
+afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
+const primary = 'https://myip.ipip.net/json';
+const fallback = 'https://api.ip.sb/geoip';
+const ipip = JSON.stringify({ ret: 'ok', data: { ip: '123.45.67.89', location: ['中国', '浙江', '杭州', '', '电信'] } });
+const ipSb = JSON.stringify({ ip: '2001:db8::2', country_code: 'JP', city: 'Tokyo', isp: 'Example' });
+function mockProviders (...responses: (string | number | null)[]) {
+  const urls: unknown[] = [];
+  const destroy = vi.fn();
+  vi.spyOn(https, 'get').mockImplementation((...args: unknown[]) => {
+    urls.push(args[0]);
+    const request = Object.assign(new EventEmitter(), { destroy });
+    const reply = responses.shift();
     queueMicrotask(() => {
-      const res = new EventEmitter() as EventEmitter & { statusCode: number; resume: () => void; destroy: () => void; };
-      res.statusCode = status; res.resume = () => {}; res.destroy = () => { request.emit('close'); };
+      if (reply === null) return;
+      if (reply === undefined) { request.emit('error', new Error('reset')); return; }
+      const res = Object.assign(new EventEmitter(), { statusCode: typeof reply === 'number' ? reply : 200, destroy });
       (args[2] as (res: unknown) => void)(res);
-      chunks.forEach(chunk => res.emit('data', Buffer.from(chunk)));
-      res.emit('end'); request.emit('close');
+      if (typeof reply === 'string') {
+        const bytes = Buffer.from(reply);
+        const split = Math.max(1, bytes.indexOf('中') + 1);
+        res.emit('data', bytes.subarray(0, split)); res.emit('data', bytes.subarray(split));
+        res.emit('end');
+      }
+      request.emit('close');
     });
     return request as never;
   });
-  return { request, get };
+  return { urls, destroy };
 }
-describe('fixed external public IP provider', () => {
-  it('uses fixed HTTPS URL, validates address and rejects redirects or long responses', async () => {
-    let f = response(200, ['203.0.113.1\n']); expect(await fetchPublicIp()).toBe('203.0.113.1');
-    expect(f.get.mock.calls[0]![0]).toBe('https://api.ipify.org'); vi.restoreAllMocks();
-    response(302, ['203.0.113.1']); expect(await fetchPublicIp()).toBeUndefined(); vi.restoreAllMocks();
-    response(200, ['x'.repeat(129)]); expect(await fetchPublicIp()).toBeUndefined(); vi.restoreAllMocks();
-    response(200, ['not-an-ip']); expect(await fetchPublicIp()).toBeUndefined();
+
+describe('public IP and country', () => {
+  it('keeps just the IP and country, even when UTF-8 is split across packets', async () => {
+    const { urls } = mockProviders(ipip);
+    expect(await fetchPublicIp()).toEqual({ ip: '123.45.67.89', country: '中国' });
+    expect(urls).toEqual([primary]);
   });
-  it('ends timed out requests without throwing', async () => {
-    const request = new EventEmitter() as EventEmitter & { destroy: ReturnType<typeof vi.fn>; };
-    request.destroy = vi.fn(() => request.emit('close'));
-    vi.spyOn(https, 'get').mockImplementation(() => { queueMicrotask(() => request.emit('timeout')); return request as never; });
-    expect(await fetchPublicIp()).toBeUndefined(); expect(request.destroy).toHaveBeenCalledOnce();
+  it.each([302, 503, 'invalid JSON', 'x'.repeat(4097), ipip.replace('123.45.67.89', 'invalid'), ipip.replace('中国', '浙江\\n杭州')])('falls back on invalid primary response %#', async reply => {
+    const { urls } = mockProviders(reply, ipSb);
+    expect(await fetchPublicIp()).toEqual({ ip: '2001:db8::2', country: '日本' });
+    expect(urls).toEqual([primary, fallback]);
+  });
+  it('bounds both lookups even when DNS stalls', async () => {
+    vi.useFakeTimers();
+    const { destroy } = mockProviders(null, null);
+    const pending = fetchPublicIp();
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(await pending).toBeUndefined(); expect(destroy).toHaveBeenCalledTimes(2);
+  });
+  it('handles connection errors without throwing', async () => {
+    mockProviders(); expect(await fetchPublicIp()).toBeUndefined();
+  });
+  it('never invents a country or uses the city when the country is missing', async () => {
+    mockProviders(ipip.replace('中国', ''), 503);
+    expect(await fetchPublicIp()).toEqual({ ip: '123.45.67.89' });
   });
 });

@@ -5,6 +5,11 @@ on:
     branches: [main, 'feat/**']
   pull_request:
   workflow_dispatch:
+    inputs:
+      verify_release:
+        type: boolean
+        description: Test published stable image and migrations from v0.6.3
+        default: false
 
 permissions:
   contents: read
@@ -18,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      NAPCAT_VERSION: 4.18.42+napcat-plus.0.6.3
+      NAPCAT_VERSION: 4.18.42+napcat-plus.0.6.4
     steps:
       - uses: actions/checkout@v5
         with:
@@ -31,7 +36,8 @@ jobs:
           node-version: '24'
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
-      - run: bash -n deploy/install.sh && python3 deploy/sync-console.py --check
+      - run: bash -n deploy/install.sh && python3 deploy/sync-updater.py --check
+      - run: python3 -m unittest discover -s deploy/docker-updater
       - run: python3 -m unittest discover -s deploy -p 'test_*.py'
       - run: pnpm run typecheck
       - run: pnpm --filter napcat-test exec vitest run
@@ -50,9 +56,10 @@ jobs:
           assert json.loads((root / 'package.json').read_bytes())['version'] == json.loads(Path('package.json').read_bytes())['version']
           for bundle in (web, core):
               assert b'https://hub.002230.xyz:50000/' in bundle
-              for marker in (b'napcat-docker-updater', b'NAPCAT_DOCKER_UPDATER', b'/docker-update/', b'napcat-plus-beta'):
+              for marker in (b'napcat-plus-beta',):
                   assert marker not in bundle, marker
-          assert b'https://api.github.com/repos/ljy2231/Napcat-Plus/releases/latest' in core
+          assert b'ljy2231/Napcat-Plus' in core and b'NAPCAT_DOCKER_UPDATER' in core
+          assert b'/docker-update/' in web
           PY
       - uses: actions/upload-artifact@v6
         with:
@@ -64,44 +71,47 @@ jobs:
   stable-host:
     if: github.event_name != 'pull_request' && github.repository == 'ljy2231/Napcat-Plus'
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: ${{ fromJSON(inputs.verify_release && '["auto","keep","reset","retrofit"]' || '["auto","retrofit"]') }}
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Verify manual installation, dual stack and terminal control on a disposable host
+      - name: Verify stable installations on a disposable host
+        env:
+          MODE: ${{ matrix.mode }}
+          LIVE: ${{ inputs.verify_release }}
         run: |
           set -euo pipefail
           test ! -e /opt/napcat-plus
           test ! -e /opt/napcat-plus-beta
-          test ! -e /usr/local/bin/napcat-plus
           sudo chown root:root /usr/local/bin
           sudo chmod 0755 /opt /usr/local/bin
           sudo install -d -m 0700 /opt/napcat-plus
           sudo setfacl -k /opt/napcat-plus
           token=$(openssl rand -hex 24)
           echo "::add-mask::$token"
-          # Before publication use the last published image to exercise the new host scripts.
-          image=ghcr.io/ljy2231/napcat-plus:v0.5.6
-          if [[ "$GITHUB_REF" == refs/heads/main ]]; then image=''; fi
-          sudo env NAPCAT_PLUS_TOKEN="$token" NAPCAT_PLUS_PORT=16099 NAPCAT_PLUS_MIRROR=direct NAPCAT_PLUS_IMAGE="$image" bash deploy/install.sh
+          image=ghcr.io/ljy2231/napcat-plus:v0.6.3
+          if [[ "$LIVE" == true && "$MODE" == auto ]]; then image=''; fi
+          managed=auto
+          if [[ "$MODE" == retrofit ]]; then managed=off; fi
+          sudo env NAPCAT_PLUS_TOKEN="$token" NAPCAT_PLUS_ORIGIN=http://127.0.0.1:6099 NAPCAT_PLUS_MIRROR=direct NAPCAT_PLUS_UPDATER="$managed" NAPCAT_PLUS_IMAGE="$image" bash deploy/install.sh
+          if [[ "$MODE" == retrofit ]]; then
+            sudo docker compose -f /opt/napcat-plus/compose.yaml up -d --wait --pull never --wait-timeout 120
+            args=()
+            if [[ "$LIVE" == true ]]; then args+=(--upgrade); fi
+            sudo bash deploy/enable-updates.sh --origin http://127.0.0.1:6099 --apply --accept-official-releases "${args[@]}"
+          fi
           sudo cmp deploy/napcat-plus /usr/local/bin/napcat-plus
-          # Simulate the previous single IPv4 mapping and verify that reinstalling
-          # retains the private environment file and application data.
-          sudo sed -i '/^      - "\[::\]:16099:6099"$/d' /opt/napcat-plus/compose.yaml
-          sudo touch /opt/napcat-plus/config/keep-on-upgrade
-          before=$(sudo sha256sum /opt/napcat-plus/.env)
-          sudo env NAPCAT_PLUS_PORT=16099 NAPCAT_PLUS_MIRROR=direct NAPCAT_PLUS_IMAGE="$image" bash deploy/install.sh
-          test "$before" = "$(sudo sha256sum /opt/napcat-plus/.env)"
-          sudo test -f /opt/napcat-plus/config/keep-on-upgrade
-          sudo bash -s -- --console-only < deploy/install.sh
-          sudo docker compose -f /opt/napcat-plus/compose.yaml up -d --no-build --pull never --wait --wait-timeout 120
-          sudo docker inspect napcat-plus --format '{{json .Mounts}}' | python3 -c 'import json,sys; mounts=json.load(sys.stdin); assert len(mounts)==3 and {v["Source"] for v in mounts}=={"/opt/napcat-plus/"+x for x in ("config","qq","plugins")}'
-          curl --noproxy '*' -fsS 'http://[::1]:16099/webui/' -o /dev/null
-          curl --noproxy '*' -fsS http://127.0.0.1:16099/webui/ -o /dev/null
-          printf '1\n6\n16100\ny\n0\n' | sudo /usr/local/bin/napcat-plus
-          curl --noproxy '*' -fsS 'http://[::1]:16100/webui/' -o /dev/null
-          curl --noproxy '*' -fsS http://127.0.0.1:16100/webui/ -o /dev/null
-          test ! -e /etc/napcat-docker-updater
-          test ! -e /etc/systemd/system/napcat-docker-updater.socket
+          sudo systemctl is-active napcat-plus-updater.socket
+          sudo docker inspect napcat-plus --format '{{json .Mounts}}' | python3 -c 'import json,sys; m=json.load(sys.stdin); assert len(m)==4 and all("docker.sock" not in v["Source"] for v in m); assert any(v["Source"]=="/run/napcat-plus-updater" and not v["RW"] for v in m)'
+          if [[ "$MODE" == keep || "$MODE" == reset ]]; then
+            sudo env TARGET_VERSION=0.6.4 OLD_TAG=v0.6.3 RESET_MODE="$MODE" GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted python3 .github/scripts/check-stable-reset.py
+          elif [[ "$LIVE" == true ]]; then
+            WEBUI_TOKEN="$token" python3 .github/scripts/check-stable-update.py
+          fi
+          curl --noproxy '*' -fsS 'http://[::1]:6099/webui/' -o /dev/null
           test ! -e /opt/napcat-plus-beta

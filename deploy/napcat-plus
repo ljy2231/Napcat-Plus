@@ -1,6 +1,7 @@
 #!/usr/bin/python3 -I
 # Napcat-Plus Stable host console v1
 """Host-side menu. Operates only on the local Stable Compose service."""
+from urllib.parse import urlsplit
 import fcntl
 import json
 import os
@@ -137,13 +138,91 @@ def reconfigure(info):
         os.close(fd)
 
 
+STATE = Path('/var/lib/napcat-plus-updater')
+CONFIG = Path('/etc/napcat-plus-updater/compose.json')
+DOCKER = '/usr/bin/docker'
+
+
+def bindings(port):
+    return [f'{host}:{port}:6099/tcp' for host in ('0.0.0.0', '[::]')]
+
+
+def change_managed_port(service, port):
+    if service.get('container_name') != NAME or not 1 <= port <= 65535:
+        raise ValueError('容器或端口无效')
+    current = service['ports']
+    match = re.fullmatch(r'0\.0\.0\.0:([0-9]+):6099/tcp', current[0])
+    if not match or current not in ([current[0]], bindings(int(match[1]))):
+        raise ValueError('不自动扩大自定义监听地址的访问范围')
+    env = service['environment']
+    origin = urlsplit(env['NAPCAT_DOCKER_UPDATER_ORIGIN'])
+    if origin.scheme == 'http' and (origin.port or 80) == int(match[1]):
+        host = f'[{origin.hostname}]' if ':' in origin.hostname else origin.hostname
+        env['NAPCAT_DOCKER_UPDATER_ORIGIN'] = 'http://' + host + (f':{port}' if port != 80 else '')
+    service['ports'] = bindings(port)
+
+
+def write_managed_config(data):
+    with tempfile.NamedTemporaryFile(dir=CONFIG.parent, delete=False) as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(f.name, CONFIG)
+
+
+def reconfigure_managed(info):
+    if os.geteuid() != 0 or not CONFIG.is_file():
+        print('此选项仅支持以 root 管理已启用网页更新器的 正式版。')
+        return
+    value = input('请设置端口:(默认6099) ').strip() or '6099'
+    if not re.fullmatch('[0-9]{1,5}', value) or not 1 <= int(value) <= 65535:
+        print('端口无效，应为 1–65535。')
+        return
+    if input(f'将对所有 IPv4 和 IPv6 地址开放 {int(value)} 端口并重建 正式版 容器。确认？(y/N) ').lower() != 'y':
+        return
+    for path in (STATE, CONFIG, *CONFIG.parents, *STATE.parents):
+        st = path.lstat()
+        if st.st_uid or st.st_mode & 0o022 or stat.S_ISLNK(st.st_mode):
+            raise ValueError('配置目录权限不安全')
+    with (STATE / 'lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if ((STATE / 'pending.json').exists() or not info['State']['Running'] or
+                json.loads((STATE / 'status.json').read_bytes())['phase'] not in ('idle', 'succeeded', 'rate_limited') or
+                inspect_stable()['Id'] != info['Id']):
+            raise ValueError('服务未运行、更新未完成或状态异常')
+        old = CONFIG.read_bytes()
+        config = json.loads(old)
+        service = config['services']['napcat']
+        if service['image'] != json.loads((STATE / 'committed.json').read_bytes())['image'] or service['image'] != info['Config']['Image']:
+            raise ValueError('运行镜像与更新器基线不一致')
+        change_managed_port(service, int(value))
+        if json.loads(old) == config:
+            print('已使用该双栈端口。')
+            return
+        updated = json.dumps(config, ensure_ascii=False).encode()
+        compose = ['compose', '-p', NAME, '-f', str(CONFIG), 'up', '-d', '--no-build', '--pull', 'never',
+                   '--no-deps', '--wait', '--wait-timeout', '120', 'napcat']
+        write_managed_config(updated)
+        try:
+            docker(*compose)
+            if inspect_stable()['Image'] != info['Image']:
+                raise ValueError('镜像发生变化')
+        except (Exception, KeyboardInterrupt):
+            if CONFIG.read_bytes() == updated:
+                print('端口切换未成功，正在恢复原配置。')
+                write_managed_config(old)
+                docker(*compose)
+            raise
+        print(f'正式版 已切换至双栈端口 {int(value)}。')
+
+
 def main():
     while True:
-        print('\n=== napcat-plus控制台 · 正式版 ===\n1) 运行状态和端口   2) 最近日志\n3) 启动             4) 停止\n5) 重启             6) 设置双栈端口     0) 退出')
+        print('\n=== napcat-plus控制台 · 正式版 ===\n1) 运行状态和端口   2) 最近日志\n3) 启动             4) 停止\n5) 重启             6) 网页更新器状态\n7) 设置双栈端口     0) 退出')
         choice = input('请选择: ').strip()
         if choice == '0':
             return
-        if choice not in ('1','2','3','4','5','6'):
+        if choice not in ('1','2','3','4','5','6','7'):
             print('无效选项。')
             continue
         try:
@@ -159,15 +238,18 @@ def main():
             elif choice == '2':
                 docker('logs', '--tail', '80', cid)
             elif choice == '6':
-                reconfigure(info)
+                if CONFIG.exists():
+                    subprocess.run(['/usr/bin/systemctl', 'is-active', 'napcat-plus-updater.socket'])
+                else:
+                    print('未启用，或当前用户不能读取宿主配置。')
+            elif choice == '7':
+                (reconfigure_managed if CONFIG.exists() else reconfigure)(info)
             else:
                 action = {'3': 'start', '4': 'stop', '5': 'restart'}[choice]
                 if action == 'start' or input('服务将中断，确认？(y/N) ').lower() == 'y':
                     docker(action, cid)
-        except ValueError as exc:
-            print(exc)
-        except (OSError, KeyError, IndexError, TypeError, subprocess.CalledProcessError) as exc:
-            print('操作未完成，请检查正式版容器及 Docker 权限。', type(exc).__name__)
+        except (OSError, ValueError, KeyError, IndexError, TypeError, subprocess.CalledProcessError) as exc:
+            print('操作未完成，请检查 正式版 容器、更新器状态及 Docker 权限。', type(exc).__name__)
 
 
 if __name__ == '__main__':

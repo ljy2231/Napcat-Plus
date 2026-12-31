@@ -1,8 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { version as packageVersion } from '../../../../package.json';
+
+const runtimeVersion = process.env['NAPCAT_PLUS_VERSION'];
+const version = runtimeVersion && /^\d+\.\d+\.\d+$/.test(runtimeVersion) ? runtimeVersion : packageVersion;
+const defaultTitle = `Napcat-Plus V${version}`;
+// Older installations stored the default (or a manually versioned product title).
+// Only those exact forms follow upgrades. Leave personal titles unchanged.
+const isProductTitle = (value: string) => /^Napcat-Plus(?:[- ]Beta)?(?: [Vv]\d+\.\d+\.\d+)?$/.test(value);
 
 export const defaultStatusDisplayConfig = {
-  enabled: true, trigger: '#napcat', title: 'Napcat-Plus',
+  enabled: true, trigger: '#napcat', title: defaultTitle,
   showCpuUsage: true, showCpuModel: false, showCpuCores: false,
   showMemoryUsage: true, showMemoryTotal: false, showDiskUsage: false,
   showDiskTotal: false, showNetwork: false, showPublicIp: false, maskPublicIp: true,
@@ -18,7 +26,7 @@ export function validateStatusDisplayConfig (value: unknown): StatusDisplayConfi
   }
   if (typeof input['trigger'] !== 'string' || !input['trigger'].trim() || input['trigger'].length > 64 || /[\x00-\x1f\x7f]/.test(input['trigger'])) throw new Error('唤醒词需为 1–64 字符的单行文本');
   if (typeof input['title'] !== 'string' || !input['title'].trim() || input['title'].length > 100 || /[\x00-\x1f\x7f]/.test(input['title'])) throw new Error('标题需为 1–100 字符的单行文本');
-  return { ...result, ...input, trigger: input['trigger'].trim(), title: input['title'].trim() } as StatusDisplayConfig;
+  return { ...result, ...input, trigger: input['trigger'].trim(), title: isProductTitle(input['title'].trim()) ? defaultTitle : input['title'].trim() } as StatusDisplayConfig;
 }
 export class StatusDisplayConfigStore {
   readonly file: string;

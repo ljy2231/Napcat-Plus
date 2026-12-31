@@ -8,33 +8,62 @@ export interface StatusSnapshot {
   cpuModel: string; cpuCores: number; cpuUsage?: number;
   memoryUsed: number; memoryTotal: number;
   diskUsed?: number; diskTotal?: number; networkRx?: number; networkTx?: number;
-  publicIp?: string; linux: boolean; container: boolean;
+  publicIp?: string; country?: string; linux: boolean; container: boolean;
 }
 export interface CollectorDependencies {
   cpus: typeof os.cpus; totalmem: typeof os.totalmem; freemem: typeof os.freemem;
   readFile: (file: string) => Promise<string>;
   statfs: (file: string) => Promise<{ blocks: number; bfree: number; bsize: number; }>;
   now: () => number; wait: (ms: number) => Promise<void>; platform: () => string;
-  publicIp: () => Promise<string | undefined>;
+  publicIp: () => Promise<PublicIp | undefined>;
 }
-export function fetchPublicIp (): Promise<string | undefined> {
-  // Fixed HTTPS endpoint only. No redirects, user-controlled URL, shell or proxy configuration.
+interface PublicIp { ip: string; country?: string; }
+
+// Fixed HTTPS endpoints only. Never send one provider the IP returned by another.
+const primary = 'https://myip.ipip.net/json';
+const fallback = 'https://api.ip.sb/geoip';
+function lookup (url: typeof primary | typeof fallback): Promise<PublicIp | undefined> {
   return new Promise(resolve => {
-    const request = https.get('https://api.ipify.org', { timeout: 3000, headers: { Accept: 'text/plain' } }, response => {
-      if (response.statusCode !== 200) { response.resume(); resolve(undefined); return; }
-      let text = ''; let size = 0;
+    const finish = (result?: PublicIp) => { clearTimeout(deadline); resolve(result); };
+    const request = https.get(url, { headers: { Accept: 'application/json', 'User-Agent': 'Napcat-Plus/0.6' } }, response => {
+      response.on('error', () => finish());
+      response.on('aborted', () => finish());
+      if (response.statusCode !== 200) { finish(); response.destroy(); return; }
+      const chunks: Buffer[] = [];
+      let size = 0;
       response.on('data', (chunk: Buffer) => {
         size += chunk.length;
-        if (size > 128) { response.destroy(); resolve(undefined); } else text += chunk.toString('utf8');
+        if (size > 4096) { finish(); response.destroy(); return; }
+        chunks.push(chunk);
       });
-      response.on('end', () => resolve(isIP(text.trim()) ? text.trim() : undefined));
-      response.on('error', () => resolve(undefined));
+      response.on('end', () => {
+        try {
+          const data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          const ip = url === primary ? data?.data?.ip : data?.ip;
+          if (typeof ip !== 'string' || !isIP(ip) || ip.includes('%')) return finish();
+          let country: string | undefined;
+          if (url === primary) {
+            if (data.ret !== 'ok') return finish();
+            // location also contains province, city and ISP. Use only the country.
+            const name = Array.isArray(data.data.location) ? data.data.location[0] : undefined;
+            if (typeof name === 'string' && /^[\p{Script=Han}·（）]{2,32}$/u.test(name) && name !== '未知') country = name;
+          } else if (typeof data.country_code === 'string' && /^[A-Z]{2}$/.test(data.country_code) && data.country_code !== 'ZZ') {
+            country = new Intl.DisplayNames(['zh-CN'], { type: 'region', fallback: 'none' }).of(data.country_code);
+          }
+          finish({ ip, country });
+        } catch { finish(); }
+      });
     });
-    const deadline = setTimeout(() => { request.destroy(); resolve(undefined); }, 3500);
-    request.on('close', () => clearTimeout(deadline));
-    request.on('timeout', () => { request.destroy(); resolve(undefined); });
-    request.on('error', () => resolve(undefined));
+    // Include DNS and TLS in the deadline, not just socket inactivity.
+    const deadline = setTimeout(() => { finish(); request.destroy(); }, 1700);
+    request.on('error', () => finish());
+    request.on('close', () => finish());
   });
+}
+export async function fetchPublicIp (): Promise<PublicIp | undefined> {
+  const first = await lookup(primary).catch(() => undefined);
+  if (first?.country) return first;
+  return await lookup(fallback).catch(() => undefined) ?? first;
 }
 const defaults: CollectorDependencies = {
   cpus: os.cpus, totalmem: os.totalmem, freemem: os.freemem,
@@ -56,15 +85,15 @@ export function parseNetwork (text: string) {
   return { rx, tx };
 }
 export class StatusCollector {
-  private ipCache?: { value: string | undefined; expires: number; };
-  private ipFlight?: Promise<string | undefined>;
+  private ipCache?: { value: PublicIp | undefined; expires: number; };
+  private ipFlight?: Promise<PublicIp | undefined>;
   private flight?: Promise<StatusSnapshot>;
   private cached?: { value: StatusSnapshot; expires: number; };
   constructor (private readonly dependencies: CollectorDependencies = defaults, private readonly diskPath = '/') {}
   private publicIp () {
     if (this.ipCache && this.ipCache.expires > this.dependencies.now()) return Promise.resolve(this.ipCache.value);
     this.ipFlight ??= this.dependencies.publicIp().catch(() => undefined).then(value => {
-      const checked = value && isIP(value) ? value : undefined;
+      const checked = value && isIP(value.ip) ? value : undefined;
       this.ipCache = { value: checked, expires: this.dependencies.now() + (checked ? 300000 : 30000) };
       return checked;
     }).finally(() => { this.ipFlight = undefined; });
@@ -102,6 +131,7 @@ export class StatusCollector {
       this.flight ??= this.sample().then(value => { this.cached = { value, expires: this.dependencies.now() + 1000 }; return value; }).finally(() => { this.flight = undefined; });
       snapshot = await this.flight;
     }
-    return { ...snapshot, publicIp: config.showPublicIp ? await this.publicIp() : undefined };
+    const location = config.showPublicIp ? await this.publicIp() : undefined;
+    return { ...snapshot, publicIp: location?.ip, country: location?.country };
   }
 }

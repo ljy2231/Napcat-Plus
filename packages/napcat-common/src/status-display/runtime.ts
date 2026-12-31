@@ -39,7 +39,12 @@ export function formatStatusDisplay (config: StatusDisplayConfig, snapshot: Stat
   if (config.showDiskUsage) disk.push(percent(snapshot.diskTotal && snapshot.diskUsed !== undefined ? snapshot.diskUsed / snapshot.diskTotal * 100 : undefined));
   if (disk.length) lines.push(`硬盘:${disk.join(' ')}`);
   if (config.showNetwork) lines.push(`网络 上:${formatBytes(snapshot.networkTx)}/s 下:${formatBytes(snapshot.networkRx)}/s`);
-  if (config.showPublicIp) lines.push(`IP地址 ${snapshot.publicIp ? config.maskPublicIp ? maskIp(snapshot.publicIp) : snapshot.publicIp : '不可用'}`);
+  if (config.showPublicIp) {
+    const ip = snapshot.publicIp;
+    const address = ip && config.maskPublicIp ? maskIp(ip) : ip;
+    const country = ip && snapshot.country ? ` (${snapshot.country})` : '';
+    lines.push(`IP 地址 ${address ?? '不可用'}${country}`);
+  }
   return lines.join('\n');
 }
 export class StatusDisplayRuntime {

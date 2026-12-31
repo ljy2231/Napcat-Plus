@@ -28,17 +28,17 @@ describe('authenticated proxy settings', () => {
   });
   it('defaults direct, saves and returns config; test does not save', async () => {
     const headers = { Authorization: authorization, 'Content-Type': 'application/json' };
-    expect(await(await fetch(base, { headers })).json()).toMatchObject({ code: 0, data: { github: { mode: 'direct', url: '' } } });
-    const config = { github: { mode: 'builtin', url: 'https://hub.002230.xyz:50000/' } };
+    expect(await(await fetch(base, { headers })).json()).toMatchObject({ code: 0, data: { github: { mode: 'direct', url: '' }, docker: { mode: 'direct', url: '' } } });
+    const config = { github: { mode: 'builtin', url: '' }, docker: { mode: 'direct', url: '' } };
     expect(await(await fetch(base, { method: 'POST', headers, body: JSON.stringify(config) })).json()).toMatchObject({ code: 0, data: config });
-    fixture.test.mockResolvedValueOnce({ github: { ok: true, message: 'ok' } });
+    fixture.test.mockResolvedValueOnce({ github: { ok: true, message: 'ok' }, docker: { ok: true, message: 'ok' } });
     const draft = { ...config, github: { mode: 'custom', url: 'http://proxy.test/' } };
     expect(await(await fetch(base + '/test', { method: 'POST', headers, body: JSON.stringify(draft) })).json()).toMatchObject({ code: 0, data: { github: { ok: true } } });
     expect(fixture.test).toHaveBeenCalledWith(draft);
     expect(await(await fetch(base, { headers })).json()).toMatchObject({ data: config });
   });
   it('rejects malformed custom addresses', async () => {
-    const response = await fetch(base, { method: 'POST', headers: { Authorization: authorization, 'Content-Type': 'application/json' }, body: JSON.stringify({ github: { mode: 'custom', url: 'file:///etc/passwd' } }) });
+    const response = await fetch(base, { method: 'POST', headers: { Authorization: authorization, 'Content-Type': 'application/json' }, body: JSON.stringify({ github: { mode: 'custom', url: 'file:///etc/passwd' }, docker: { mode: 'direct', url: '' } }) });
     expect(await response.json()).toMatchObject({ code: -1 });
   });
 });

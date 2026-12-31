@@ -1,8 +1,8 @@
 import { get } from 'node:https';
 import { get as httpGet } from 'node:http';
+import { PROJECT_REPO, RELEASE_URL as RELEASE_API } from '@/napcat-common/src/proxy';
 
-const RELEASE_API = 'https://api.github.com/repos/ljy2231/Napcat-Plus/releases/latest';
-const RELEASE_PAGE = 'https://github.com/ljy2231/Napcat-Plus/releases/tag/';
+const RELEASE_PAGE = `https://github.com/${PROJECT_REPO}/releases/tag/`;
 const MAX_BYTES = 64 * 1024;
 const TIMEOUT_MS = 5_000;
 const SUCCESS_CACHE_MS = 60_000;

@@ -6,15 +6,15 @@
 
 ## 安装
 
-正式版 v0.6.3 需要 Linux amd64、Docker 和 Docker Compose。安装终端控制台和使用镜像站需要 Python 3。**网页仅检查版本，不提供 Docker 更新操作。**
+正式版 v0.6.4 需要 Linux amd64、Docker 和 Docker Compose。安装终端控制台和使用镜像站需要 Python 3。默认目录新装会在支持的 rootful Docker、Compose ≥ 2.20、systemd 和 Python 3 环境启用受限网页更新器。设置 `NAPCAT_PLUS_UPDATER=off` 可跳过。
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ljy2231/Napcat-Plus/main/deploy/install.sh | sudo bash
 ```
 
-脚本会拉取 `ghcr.io/ljy2231/napcat-plus:v0.6.3`、生成 WebUI Token 并启动容器，最后打印访问地址和 Token。安装时提示 `请设置端口:(默认6099)`，按回车或无交互终端时默认使用 `6099`。默认同时发布到 `0.0.0.0:6099` 和 `[::]:6099`。请同时限制 IPv4 和 IPv6 的访问来源。数据保存在 `/opt/napcat-plus` 下的 `qq/`、`config/`、`plugins/`。
+脚本会拉取 `ghcr.io/ljy2231/napcat-plus:v0.6.4`、生成 WebUI Token 并启动容器，最后打印访问地址和 Token。安装时提示 `请设置端口:(默认6099)`，按回车或无交互终端时默认使用 `6099`。默认同时发布到 `0.0.0.0:6099` 和 `[::]:6099`。请同时限制 IPv4 和 IPv6 的访问来源。数据保存在 `/opt/napcat-plus` 下的 `qq/`、`config/`、`plugins/`。
 
-默认直连官方 GHCR。生成或沿用 Token 后，交互终端会询问「是否使用镜像站拉取（y/N）」；选择 `y` 后检测候选站，列出可用状态和耗时，再输入序号选择，`0` 使用官方直连。通过 `curl | bash` 安装时从 `/dev/tty` 读取选择，不读取管道中的脚本内容；没有交互终端时默认直连。
+默认直连官方 GHCR。新装或确认重置后，交互终端会询问「是否使用镜像站拉取（y/N）」；选择 `y` 后检测候选站，列出可用状态和耗时，再输入序号选择，`0` 使用官方直连。通过 `curl | bash` 安装时从 `/dev/tty` 读取选择，不读取管道中的脚本内容；没有交互终端时默认直连。
 
 候选站包括用户指定的 `https://hub.002230.xyz:50000/`、`https://hub.mcydc.xyz/`，以及 [南京大学 GHCR 镜像](https://doc.nju.edu.cn/books/e1654/page/ghcr) 和 `https://ghcr.dockerproxy.net/`。站点可能随时失效，脚本每次检测目标镜像清单与官方摘要是否一致，不保证完整下载速度。四个候选站均使用 HTTPS；下载仍核验官方摘要，不修改全机 Docker 配置、不发送账号 Token。选择镜像站需要 Python 3，并仍需访问官方 GHCR 取得可信摘要；自定义非官方镜像不使用此镜像站功能。不要将 WebUI 无保护地暴露到公网。
 
@@ -40,18 +40,15 @@ curl -fsSL https://raw.githubusercontent.com/ljy2231/Napcat-Plus/main/deploy/ins
 curl -fsSL https://raw.githubusercontent.com/ljy2231/Napcat-Plus/main/deploy/install.sh | sudo bash -s -- --console-only
 ```
 
-本版不安装宿主更新服务，不挂载更新器或 Docker socket。旧版已由宿主更新器接管的实例请先核对原有受管配置和备份，不要删除更新记录或强行覆盖安装。
+网页只挂载受限更新器 socket，不挂载 Docker socket。旧版已由宿主更新器接管的实例请先核对原有受管配置和备份，不要删除更新记录或强行覆盖安装。
 
 ## 使用与更新
 
 - **登录 QQ**：打开安装完成后显示的 WebUI 地址，使用 Token 进入控制台。
 - **连接 GSCore**：将服务加入同一 Docker 网络，填写 `ws://<GSCore服务名>:8765`。QQ 登录后检查连接状态；启用内置连接前停用旧桥接插件，避免重复收发。GSCore 需自行部署，仅连接可信实例，公网使用 `wss://` 和 Token。
-- **手动升级**：网页版本检查只查询正式仓库的 Release。确认目标版本后，先停止实例，备份 Compose、`.env` 及三个数据目录，以 root 身份按原有安装参数重新安装：
-
-```bash
-NAPCAT_PLUS_IMAGE='ghcr.io/ljy2231/napcat-plus:<目标版本标签>' \
-  bash -c "$(curl -fsSL https://raw.githubusercontent.com/ljy2231/Napcat-Plus/main/deploy/install.sh)"
-```
+- **优先使用安装脚本升级**：先备份，再运行上方安装命令，按 `Y` 或回车保留配置、登录数据、插件和 Token。受管实例由脚本直接触发升级，无需打开 WebUI。旧版未受管实例须沿用原端口和绑定参数；v0.6.3 没有网页更新 API，也可使用[补装脚本及首次升级](deploy/docker-updater/README.md)。
+- **全部重置**：只在默认正式版目录明确输入 `n` 再输入 `y` 时清空 `.env`、QQ 登录数据、配置和插件并生成新 Token。原数据移到私有 `.reset-backup-*` 目录，需重新扫码。取消确认不会清空数据。
+- **网页更新**：默认安装授权宿主自动信任本仓库正式 Release 和官方镜像摘要。在「关于与版本」点击「更新」，核对弹窗中的目标版本和 Docker 代理方式再确认。更新会短暂重启容器；反向代理或 NAT 环境安装时请指定 `NAPCAT_PLUS_ORIGIN=https://qq.example.com`，须与浏览器来源完全一致。
 
 固定版本不会随 `docker compose pull` 自动切换版本号。不要让新旧实例同时使用同一 QQ 数据；回滚前停止新实例，并确认数据格式兼容。默认禁用上游在线更新，避免覆盖本项目功能。
 
@@ -89,17 +86,17 @@ pnpm run build:shell
 
 ## QQ 状态显示
 
-QQ 侧状态显示默认开启，QQ 登录后在任意群聊或私聊发送 `#napcat` 即可收到状态回复。默认仅展示标题 `Napcat-Plus`、CPU 使用率和内存使用率；可在 **系统配置 → 状态显示** 关闭或自定义，已有配置保留。不依赖 GSCore，也不需要安装插件。
+QQ 侧状态显示默认开启，QQ 登录后在任意群聊或私聊发送 `#napcat` 即可收到状态回复。默认仅展示标题 `Napcat-Plus V0.6.4`（随版本更新）、CPU 使用率和内存使用率；可在 **系统配置 → 状态显示** 关闭或自定义，已有配置保留。不依赖 GSCore，也不需要安装插件。
 
 - 可自定义唤醒词、回复标题，以及 CPU 型号/逻辑核心数、内存占用/总量、数据所在文件系统的硬盘占用/总容量、网络上下行速率、公网 IP 等展示项。
 - 唤醒词按完整纯文本匹配（忽略首尾空格），不匹配普通消息中的关键词；有防刷限制。
-- 公网 IP 默认不查询、不展示。开启后通过外部 HTTPS 服务获取服务器出口 IP，默认隐藏 IPv4 后两段或 IPv6 后半部分；关闭掩码会向所有触发者公开完整 IP。
+- 公网 IP 默认不查询、不展示。开启后通过 IPIP 查询、IP.SB 回退获取服务器出口 IP 和国家，例如 `IP 地址 123.45.***.*** (中国)`，默认隐藏 IPv4 后两段或 IPv6 后半部分；关闭掩码会向所有触发者公开完整 IP。
 - 「获取实时预览」使用当前未保存表单，不保存配置、不发送 QQ 消息。保存配置立即生效。
 - Docker 内统计受容器可见资源和文件系统影响，不保证等于宿主机总资源；网络速率不是带宽上限。磁盘容量不是所有物理硬盘之和。
 
-## GitHub 代理设置
+## GitHub 和 Docker 代理设置
 
-在「系统配置 → 代理设置」选择直连（默认）、内置代理或自定义 GitHub URL 前缀。保存后立即生效；测试只使用当前草稿。内置地址为 `https://hub.002230.xyz:50000/`，用于查询正式版发布信息，不影响 Docker 或宿主机网络配置。
+在「系统配置 → 代理设置」选择直连（默认）、内置代理或自定义 GitHub URL 前缀。保存后立即生效；测试只使用当前草稿。内置地址为 `https://hub.002230.xyz:50000/`，GitHub 与 Docker 代理可以分别设置，不修改全局 Docker 配置。官方摘要仍需直连 GHCR 核验。
 
 第三方代理可看到请求内容，程序不会向代理发送账号 Token。建议使用 HTTPS，不要在地址中填写凭据。安装时的镜像站选择与网页代理设置相互独立。
 

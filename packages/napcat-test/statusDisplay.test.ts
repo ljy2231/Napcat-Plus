@@ -8,7 +8,7 @@ import { StatusDisplayRuntime, formatStatusDisplay, maskIp } from '../napcat-com
 
 export function fixtureCollector () {
   let time = 0; let reads = 0; let ticks = 0;
-  const ip = vi.fn(async () => '203.0.113.19');
+  const ip = vi.fn(async () => ({ ip: '203.0.113.19', country: '中国' }));
   const dependencies: CollectorDependencies = {
     cpus: () => [{ model: 'Mock CPU', speed: 1, times: { user: ++ticks * 50, idle: ticks * 50, sys: 0, nice: 0, irq: 0 } }],
     totalmem: () => 1024, freemem: () => 256,
@@ -24,9 +24,18 @@ export function fixtureCollector () {
 }
 describe('status display configuration and persistence', () => {
   it('defaults are safe, strict and trimmed', () => {
-    expect(defaults).toMatchObject({ enabled: true, trigger: '#napcat', title: 'Napcat-Plus', showCpuUsage: true, showMemoryUsage: true, maskPublicIp: true, showPublicIp: false });
+    expect(defaults).toMatchObject({ enabled: true, trigger: '#napcat', title: 'Napcat-Plus V0.6.4', showCpuUsage: true, showMemoryUsage: true, maskPublicIp: true, showPublicIp: false });
     expect(validateStatusDisplayConfig({ ...defaults, trigger: ' #x ' }).trigger).toBe('#x');
     for (const value of [{}, { ...defaults, enabled: 1 }, { ...defaults, title: '\nx' }, { ...defaults, trigger: ' ' }, { ...defaults, shell: 'whoami' }, { ...defaults, toString: true }]) expect(() => validateStatusDisplayConfig(value)).toThrow();
+  });
+  it('refreshes saved product titles but does not overwrite personal titles', async () => {
+    const store = new StatusDisplayConfigStore('/unused');
+    for (const title of ['Napcat-Plus', 'Napcat-Plus-Beta V0.6.2', 'Napcat-Plus Beta v0.6.3']) {
+      const runtime = new StatusDisplayRuntime(store, fixtureCollector().collector);
+      const preview = await runtime.preview({ ...defaults, title });
+      expect(preview.text.split('\n')[0]).toBe('Napcat-Plus V0.6.4');
+    }
+    expect(validateStatusDisplayConfig({ ...defaults, title: '我的服务器 V0.6.2' }).title).toBe('我的服务器 V0.6.2');
   });
   it('enables new installs but preserves an explicitly disabled configuration', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'status-default-'));
@@ -83,8 +92,11 @@ describe('system collection and formatting', () => {
   it('formats opt-in fields, accurate boundaries and IPv4/IPv6 masks', async () => {
     const f = fixtureCollector(); const snapshot = await f.collector.collect({ ...defaults, showPublicIp: true });
     const text = formatStatusDisplay({ ...defaults, showPublicIp: true, showDiskTotal: true, showNetwork: true }, snapshot);
-    expect(text).toContain('203.0.***.***'); expect(text).not.toContain('113.19');
-    expect(formatStatusDisplay(defaults, snapshot)).toBe('Napcat-Plus\nCPU:50.00%\n内存:75%');
+    expect(text).toContain('IP 地址 203.0.***.*** (中国)'); expect(text).not.toContain('113.19');
+    expect(formatStatusDisplay({ ...defaults, showPublicIp: true, maskPublicIp: false }, snapshot)).toContain('IP 地址 203.0.113.19 (中国)');
+    expect(formatStatusDisplay({ ...defaults, showPublicIp: true }, { ...snapshot, publicIp: '2001:db8::42' })).toContain('IP 地址 2001:db8:0:*:*:*:*:* (中国)');
+    expect(formatStatusDisplay({ ...defaults, showPublicIp: true }, { ...snapshot, publicIp: undefined })).toMatch(/IP 地址 不可用$/);
+    expect(formatStatusDisplay(defaults, snapshot)).toBe('Napcat-Plus V0.6.4\nCPU:50.00%\n内存:75%');
     expect(text).toContain('硬盘:'); expect(text).toContain('网络 上:');
     expect(maskIp('2001:db8:abcd:1234::1')).toBe('2001:db8:abcd:*:*:*:*:*');
     expect(maskIp('::1')).toBe('0:0:0:*:*:*:*:*');

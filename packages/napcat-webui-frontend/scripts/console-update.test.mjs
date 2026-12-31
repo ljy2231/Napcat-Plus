@@ -30,7 +30,7 @@ test('release links only allow absolute HTTPS without credentials', () => {
 globalThis.__updateTest = { React, result: {}, utility: update };
 const src = await readFile(new URL('../src/components/console-update.tsx', import.meta.url), 'utf8');
 const componentSource = transpile(src)
-  .replace("import { Button } from '@heroui/button';", "const Button = ({children, isDisabled, onPress}) => React.createElement('button', {disabled: isDisabled, onClick: onPress}, children);")
+  .replace("import { DockerUpdateAction } from '@/components/docker-update';", "const DockerUpdateAction = ({children}) => React.createElement('div', null, '更新', children);")
   .replace("import { Link } from 'react-router-dom';", "const Link = ({children, to, ...props}) => React.createElement('a', {href: to, ...props}, children);")
   .replace("import useConsoleUpdate from '@/hooks/use-console-update';", "const useConsoleUpdate = () => globalThis.__updateTest.result;")
   .replace("import { consoleUpdateLabel } from '@/utils/console-update';", "const { consoleUpdateLabel } = globalThis.__updateTest.utility;");
@@ -45,8 +45,9 @@ test('dashboard and about show available version and release link', () => {
   const card = render(components.ConsoleVersionCard, { data });
   assert.match(card, /有新版本！/); assert.match(card, /最新版本/); assert.match(card, /v2/);
   const panel = render(components.ConsoleUpdatePanel, { data });
+  assert.doesNotMatch(panel, /重新检查|Beta Docker 更新/);
+  assert.match(panel, /当前版本：.*v1.*最新版本：.*v2/);
   assert.match(panel, /https:\/\/example.com\/release/);
-  assert.doesNotMatch(card + panel, /更新 Docker|Docker 更新|更新器未启用/);
 });
 
 test('stale, failed and loading checks never advertise current or update', () => {
@@ -54,7 +55,7 @@ test('stale, failed and loading checks never advertise current or update', () =>
   for (const result of [{ data, error: new Error('offline') }, { data, loading: true }, { data: update.parseConsoleUpdate({ ...valid, status: 'unknown' }) }]) {
     for (const component of [components.ConsoleVersionCard, components.ConsoleUpdatePanel]) {
       const html = render(component, result);
-      assert.doesNotMatch(html, /已是最新版本|有新版本！/);
+      assert.doesNotMatch(html, /已是最新版本|有新版本！|更新 Docker/);
     }
   }
   assert.match(render(components.ConsoleVersionCard, { data: update.parseConsoleUpdate({ ...valid, status: 'current' }) }), /已是最新版本/);

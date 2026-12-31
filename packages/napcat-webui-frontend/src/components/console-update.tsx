@@ -1,4 +1,4 @@
-import { Button } from '@heroui/button';
+import { DockerUpdateAction } from '@/components/docker-update';
 import { Link } from 'react-router-dom';
 import useConsoleUpdate from '@/hooks/use-console-update';
 import { consoleUpdateLabel } from '@/utils/console-update';
@@ -29,9 +29,8 @@ export function ConsoleUpdatePanel () {
       <span>当前版本：<strong className='break-all'>{data?.currentVersion || '未知'}</strong></span>
       <span>最新版本：<strong className='break-all'>{!error && data?.latestVersion || '未知'}</strong></span>
     </div>
-    <div className='flex flex-wrap gap-2'>
-      <Button size='sm' variant='bordered' isLoading={loading} onPress={refresh}>重新检查</Button>
+    <DockerUpdateAction refreshVersion={refresh}>
       {available && data.releaseUrl && <a className='text-sm text-primary underline self-center' href={data.releaseUrl} target='_blank' rel='noopener noreferrer'>查看版本发布说明（新窗口）</a>}
-    </div>
+    </DockerUpdateAction>
   </section>;
 }

@@ -12,7 +12,7 @@ on:
       version:
         description: Console version embedded in the image
         type: string
-        default: 0.6.3
+        default: 0.6.4
 
 permissions:
   contents: read
@@ -115,11 +115,16 @@ jobs:
           with urllib.request.urlopen(req, timeout=15) as response:
               assert json.load(response)['data']['currentVersion'] == os.environ['EXPECTED_VERSION']
           req = urllib.request.Request(base + '/Console/docker-update/status', headers=headers)
-          try:
+          with urllib.request.urlopen(req, timeout=10) as response:
+              assert json.load(response)['data']['enabled'] is False
+          for route in ('proxy', 'status-display'):
+              req = urllib.request.Request(base + '/Console/' + route, headers=headers)
               with urllib.request.urlopen(req, timeout=10) as response:
-                  assert b'"enabled"' not in response.read()
-          except urllib.error.HTTPError as error:
-              assert error.code == 404
+                  data = json.load(response)['data']
+              if route == 'proxy':
+                  assert data['docker']['mode'] == data['github']['mode'] == 'direct'
+              else:
+                  assert data['title'] == 'Napcat-Plus V' + os.environ['EXPECTED_VERSION']
           PY
 
       - name: Publish the verified image
